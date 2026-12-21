@@ -9,14 +9,14 @@ A.deepEqual(res([2,0,4],[[0,'c4']]).p,[3,0,4]);A.deepEqual(res([2,0,3],[[0,'c4']
 // 同じマスの人にロープを結べば進める。そこからはその人が基準
 A.deepEqual(res([3,0,3],[[0,'c2']]).p,[5,0,3]);A.deepEqual(res([3,0,3],[[0,'c5']]).p,[6,0,3]);A.deepEqual(res([5,1,5],[[0,'c4']]).p,[8,1,5]);
 A.deepEqual(res([3,0,3],[[0,'c4'],[2,'c5']]).p,[6,0,3]);// 先の人が進んだあと、残った人は結ぶ相手がいないので進めない
-A.deepEqual(res([5,0,7],[[0,'s3']]).p,[5,0,7]);A.deepEqual(res([5,0,6],[[0,'s5']]).p,[5,0,6]);A.deepEqual(res([4,0,6],[[0,'s5']]).p,[5,0,6]);
+A.deepEqual(res([5,0,7],[[0,'s3']]).p,[5,0,7]);A.deepEqual(res([5,0,6],[[0,'s5']]).p,[5,0,6]);A.deepEqual(res([4,0,6],[[0,'s5']]).p,[4,0,6]);A.deepEqual(res([2,0,6],[[0,'s5']]).p,[3,0,6]);
 {let n=0;for(let s=0;s<300;s++){const st=E.newGame({mode:s%2?'A':'B'},[0,1,2,3].map(i=>({name:'x',persona:['careful','gambler','trick'][i%3]})),s);while(st.phase!=='end'&&st.round<60){const pos=st.players.map(p=>p.pos),ev=E.playRound(st,st.players.map((p,i)=>E.cpuPick(st,i,Math.random,4)));
   for(const e of ev){if(e.t==='move'){A.equal(e.from,pos[e.p]);const b=E.belowOf(pos,e.p,pos[e.p]);if(b>=0&&pos[e.p]-b>=e.lim){A.equal(e.to,e.from);n++;}pos[e.p]=e.to;const c=E.belowOf(pos,e.p,e.to);if(e.to>e.from&&c>=0)A.ok(e.to-c<=e.lim);}else if(e.t==='swap'){pos[e.p]=e.a;pos[e.q]=e.b;}else if(e.t==='pull')e.moves.forEach(m=>pos[m.p]=m.to);}
   if(st.phase!=='end')E.finishRound(st,st.players.map((p,i)=>E.cpuKeep(st,i)));}}A.ok(n>100);console.log('自動対戦300戦: 制限以上で進めなかった',n,'回、すり抜け0回');}
 A.deepEqual(res([5,3,1],[[2,'s1',1]]).p,[5,1,3]);A.deepEqual(res([5,3,1],[[1,'s1',-1]]).p,[5,1,3]);
 {const r=res([5,3,1],[[1,'s2'],[2,'c5'],[0,'c5']]);A.equal(r.safe[1],true);A.deepEqual(r.mods,[0,0,1]);A.deepEqual(r.p,[9,3,6]);A.equal(res([9,3,1],[[1,'s2'],[2,'c5']]).p[2],5);}// 固定した人より下はロープ2
 A.deepEqual(res([2,1],[[0,'s3']],{roll:3}).p,[4,1]);A.deepEqual(res([2,1],[[0,'s3']],{roll:6}).p,[4,1]);
-A.deepEqual(res([5,3,1],[[2,'s4']]).p,[4,2,1]);A.deepEqual(res([10,6,0],[[2,'s5']]).p,[10,6,10]);A.deepEqual(res([13,6,0],[[2,'s5']]).p,[13,6,11]);// +2でも届かない分は切り捨て
+A.deepEqual(res([5,3,1],[[2,'s4']]).p,[4,2,1]);A.deepEqual(res([10,6,0],[[2,'s5']]).p,[10,6,9]);A.deepEqual(res([9,6,0],[[2,'s5']]).p,[9,6,9]);A.deepEqual(res([13,6,0],[[2,'s5']]).p,[13,6,9]);A.deepEqual(res([9,6,3],[[1,'s5']]).p,[9,6,3]);
 const mk=(pos,cards,mode='A',die,ev,fx)=>{for(let s=0;s<9999;s++){const st=E.newGame({mode,goal:22},pos.map(()=>({name:'x'})),s);st.players.forEach((p,i)=>{p.pos=pos[i];p.hand[0]=cards[i]+'-0';});Object.assign(st.fx,fx||{});if(ev)st.edeck.push(ev);const e=E.playRound(st,cards.map(c=>({card:c+'-0',dir:1})));if(st.last.die===die)return{st,e,pos:st.players.map(p=>p.pos)};}};
 A.deepEqual(mk([10,8],['c2','c3'],'A',2).pos,[8,11]);// 本人を除く最下位(11)-3
 {const r=mk([10,8],['c2','c2'],'A',2),x=r.e.find(q=>q.t==='slip').moves;A.deepEqual(x.map(q=>q.p),[1,0]);A.deepEqual(r.pos,[6,9]);}// 8→10,10→12。下の人が先: 12-3=9、次は9-3=6
@@ -38,4 +38,6 @@ r=go([4,4],['c4-0','s4-0'],[[],[]]);A.deepEqual(r.need,[]);r=go([4,5],['c4-0','c
 {const ref=(pos,steps,m)=>{let me=pos[0];for(let k=0;k<steps;k++){const c=pos.slice(1).filter(q=>me-q>=0);if(c.length){const near=c.reduce((a,q)=>me-q<me-a?q:a);if(me-near>=m)break;}me++;}return me;};let n=0;
 for(let m=1;m<=5;m++)for(let a=0;a<=9;a++)for(let b=0;b<=9;b++)for(let c=0;c<=9;c++)for(let d=0;d<=9;d++)for(let s=1;s<=5;s++){A.equal(E.climb([a,b,c,d],0,s,m,33).to,ref([a,b,c,d],s,m));n++;}console.log('ロープ',n,'通り一致');
 n=0;for(let m=1;m<=5;m++)for(let a=0;a<=9;a++)for(let b=0;b<=9;b++)for(let c=0;c<=9;c++){A.equal(E.slipTo([a,b,c],0,m),Math.min(a,Math.max(0,Math.min(b,c)-m)));n++;}console.log('滑落先',n,'通り一致');}
+// 落石予報: 次のターンだけ2個を先に見せ、本番の出目はそのどちらか
+{let n=0,seen=new Set();for(let s=0;s<400;s++){const r=mk([10,8],['c4','c5'],'A',6,'forecast');const st=r.st;st.seed=s*7919;A.equal(st.fc,null);E.finishRound(st,[]);A.equal(st.fc.length,2);A.ok(st.fc.every(x=>x>=1&&x<=6));const f=st.fc.slice();st.players.forEach((p,i)=>p.pos=i*2);const pk=st.players.map((p,i)=>E.cpuPick(st,i));E.playRound(st,pk);A.ok(f.includes(st.last.die));seen.add(f.indexOf(st.last.die));if(st.phase==='keep'&&st.fx.forecast<=2){E.finishRound(st,[]);if(st.fx.forecast<st.round)A.equal(st.fc,null);n++;}}A.equal(seen.size,2);A.ok(n>50);}
 console.log('ルール OK');

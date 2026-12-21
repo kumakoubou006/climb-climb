@@ -7,13 +7,14 @@ const SKILLS={
   2:{id:'haken',name:'ハーケン固定',tag:'守り',text:'このターン、ダイスで滑落しない。自分より下の全員のロープを −1。',icon:'haken'},
   3:{id:'sling',name:'スリングショット',tag:'追加ダイス',text:'ダイスを振り、出た目の半分(切り上げ)だけ登る。ロープ制限は受ける。',icon:'sling'},
   4:{id:'pull',name:'ザイル引き寄せ',tag:'妨害',text:'自分より上にいる全員を、1マスずつ引き下ろす。',icon:'pull'},
-  5:{id:'spurt',name:'ラストスパート',tag:'逆転',text:'一番上のプレイヤーと同じマスまで登る。このときロープは +2。',icon:'spurt'}
+  5:{id:'spurt',name:'ラストスパート',tag:'逆転',text:'一番上のプレイヤーと同じマスまで登る。ロープ制限は受ける。',icon:'spurt'}
 };
 const EVENTS={
   blizzard:{name:'ブリザード',tag:'次のターンまで',text:'次のターンの終わりまで、全員のロープ制限が −1(最小1)。',icon:'blizzard'},
   clear:{name:'絶好の登攀日和',tag:'次のターン',text:'次のターンは、だれも滑落しない。',icon:'clear'},
   rock:{name:'落石注意',tag:'すぐに',text:'一番上にいる全員が、2マス落ちる。',icon:'rock'},
   belay:{name:'ビレイヤーの援護',tag:'すぐに',text:'一番下にいる全員が、2マス登る。ロープ制限は受ける。',icon:'belay'},
+  forecast:{name:'落石予報',tag:'次のターン',text:'次のターン、先にダイスを2個振る。本番の出目は、そのどちらかになる。',icon:'forecast'},
   fog:{name:'霧の発生',tag:'次のターン',text:'次のターン、全員がカードを出すまで、ほかの人の位置が見えない。',icon:'fog'}
 };
 const PERSONAS={
@@ -22,7 +23,7 @@ const PERSONAS={
   trick:{name:'妨害・逆転派',rate:25}
 };
 /* 山札の枚数。シミュレーションで決めた値 */
-const DECK={climb:{1:4,2:4,3:4,4:3,5:3},skill:{1:3,2:3,3:3,4:3,5:2},event:{blizzard:2,clear:2,rock:2,belay:2,fog:2}};
+const DECK={climb:{1:4,2:4,3:4,4:3,5:3},skill:{1:3,2:3,3:3,4:3,5:2},event:{blizzard:2,clear:2,rock:2,belay:2,forecast:2,fog:2}};
 const DEFAULTS={mode:'A',goal:28,m:3,s:4,l:1};
 const LIMITS={goal:[15,30],m:[2,5],s:[3,5],l:[0,2],players:[2,4]};
 
@@ -46,7 +47,7 @@ const eventFaces=mode=>mode==='B'?[1,6]:[6];
 function newGame(cfg,players,seed,D){
   const st={cfg:Object.assign({},DEFAULTS,cfg),D:D||null,round:0,phase:'plot',seed:seed|0,
     players:players.map((p,i)=>({i,name:p.name,type:p.type||'cpu',persona:p.persona||null,pos:0,hand:[],slips:0,best:0})),
-    fx:{blizzard:0,clear:0,fog:0},discard:[],edeck:[],ediscard:[],ranking:null};
+    fx:{blizzard:0,clear:0,fog:0,forecast:0},fc:null,discard:[],edeck:[],ediscard:[],ranking:null};
   st.deck=shuffle(st,allCards(st.cfg.mode,D));
   st.edeck=shuffle(st,allEvents(D));
   startRound(st);
@@ -58,6 +59,7 @@ function startRound(st){
     if(!st.deck.length){if(!st.discard.length)break;st.deck=shuffle(st,st.discard);st.discard=[];re=true;}
     p.hand.push(st.deck.pop());
   }
+  st.fc=active(st,'forecast')?[1+ri(st,6),1+ri(st,6)]:null; // 落石予報: 先に2個振って見せる
   return re;
 }
 const active=(st,k)=>st.fx[k]>=st.round&&st.fx[k]>0;
@@ -116,7 +118,7 @@ function resolvePlays(pos,plays,ctx,ev){
     }else{
       const top=Math.max(...pos);
       if(top<=pos[p]){if(ev)ev.push({t:'fizzle',p,why:'top'});}
-      else{const r=climb(pos,p,top-pos[p],L+2,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,lim:L+2,spurt:true});pos[p]=r.to;}
+      else{const r=climb(pos,p,top-pos[p],L,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,lim:L,spurt:true});pos[p]=r.to;}
     }
   }
   return{order,safe,mods};
@@ -133,7 +135,7 @@ function resolveRound(st){
   const d6=()=>1+ri(st,6);
   ev.push({t:'reveal',round:st.round,plays:plays.slice(),pos:pos.slice(),order:plays.slice().sort((a,b)=>before(a,b,pos)).map(x=>x.p)});
   const {order,safe}=resolvePlays(pos,plays,{roll:d6,lim:baseM(st),max},ev);
-  const die=d6(),mode=st.cfg.mode,clear=active(st,'clear');
+  const die=st.fc?st.fc[ri(st,2)]:d6(),mode=st.cfg.mode,clear=active(st,'clear');
   const isEv=eventFaces(mode).includes(die);
   ev.push({t:'die',v:die,kind:isEv?'event':clear?'clear':'slip'});
   if(!isEv&&!clear){
@@ -150,7 +152,7 @@ function resolveRound(st){
     if(id==='belay'){const t=Math.min(...pos),low=pos.map((v,i)=>v===t?i:-1).filter(i=>i>=0);
       const old=pos.slice();for(const i of low){const r=climb(old,i,2,baseM(st),max);moves.push({p:i,from:t,to:r.to});}}
     for(const m of moves)pos[m.p]=m.to;
-    if(id==='blizzard'||id==='clear'||id==='fog')st.fx[id]=st.round+1;
+    if(id==='blizzard'||id==='clear'||id==='fog'||id==='forecast')st.fx[id]=st.round+1;
     ev.push({t:'event',id,moves});
   }
   P.forEach((p,i)=>{p.pos=pos[i];p.best=Math.max(p.best,pos[i]);});
@@ -208,7 +210,8 @@ function cpuPick(st,i,rand,samples){
   for(const o of opts){
     const n=num(o.card),sk=isSkill(o.card)?SKILLS[n].id:'';
     let v=o.gain+o.win*7-o.lose*(per==='trick'?9:per==='careful'?5:3);
-    if(sk==='haken'&&!clear)v+=o.loss/6;
+    if(st.fc){const pr=slipFaces(st.cfg.mode).includes(n)?st.fc.filter(f=>f===n).length/2:0;v+=sk==='haken'?0:-pr*o.loss*(per==='gambler'?.5:1);if(sk==='haken')v+=pr*2;}
+    else if(sk==='haken'&&!clear)v+=o.loss/6;
     if(per==='careful'){
       if(n<=2&&!sk)v+=1.1;if(sk==='haken')v+=me>=low+2?1.5:0.7;
       if(!sk)v-=Math.max(0,n-o.gain)*0.35; // ロープで無駄になる大きい数字を避ける
