@@ -1,0 +1,4 @@
+/* テスト用の小さな Nostr リレー */
+const {WebSocketServer}=require('ws');module.exports=port=>{const w=new WebSocketServer({port,host:'127.0.0.1'}),S=new Set();
+const hit=(f,e)=>(!f.kinds||f.kinds.includes(e.kind))&&(!f.since||e.created_at>=f.since-5)&&Object.keys(f).filter(k=>k[0]==='#').every(k=>e.tags.some(t=>t[0]===k.slice(1)&&f[k].includes(t[1])));
+w.on('connection',c=>{c.subs=new Map();S.add(c);c.on('close',()=>S.delete(c));c.on('message',m=>{let d;try{d=JSON.parse(m);}catch(e){return;}if(d[0]==='REQ'){c.subs.set(d[1],d.slice(2));c.send(JSON.stringify(['EOSE',d[1]]));}else if(d[0]==='CLOSE')c.subs.delete(d[1]);else if(d[0]==='EVENT'){c.send(JSON.stringify(['OK',d[1].id,true,'']));for(const k of S)for(const[id,fs]of k.subs)if(fs.some(f=>hit(f,d[1])))k.send(JSON.stringify(['EVENT',id,d[1]]));}});});return w;};

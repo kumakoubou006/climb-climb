@@ -1,0 +1,11 @@
+/* 最後まで自動で遊ぶテスト: 人+CPU / CPUだけ / 人4人 を両モードで */
+const L=require('./lib.js');(async()=>{const srv=L.serve(8123),b=await L.pw.chromium.launch();let bad=0;
+const run=async(name,o)=>{const c=await b.newContext({viewport:o.vp||{width:375,height:667},deviceScaleFactor:o.shot?2:1,hasTouch:true,isMobile:true});const p=await c.newPage(),err=[],ext=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>{if(m.type()==='error')err.push(m.text());});p.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8123')&&!/^(data|blob):/.test(r.url()))ext.push(r.url());});
+ await p.addInitScript(L.turbo(12));await p.goto('http://127.0.0.1:8123/');await p.waitForFunction(()=>document.body.dataset.ready==='1');await p.evaluate(()=>{CC.Opt.tut=true;});await p.click('#bStart');
+ await p.evaluate(o=>{const S=CC.Lobby.seats;CC.Lobby.cfg.mode=o.mode;S.forEach((s,i)=>s.type=i<o.hum?'human':'cpu');S.length=o.n;Object.assign(CC.Lobby.cfg,o.cfg||{});},o);await p.click('#bGo');await p.evaluate(L.bot);
+ try{await p.waitForFunction(()=>CC.screen==='result',null,{timeout:120000});}catch(e){err.push('終わらない '+await p.evaluate(()=>JSON.stringify({r:CC.U.v.round,ph:CC.U.v.phase,busy:CC.U.busy,q:CC.U.q.length,cur:CC.U.cur&&CC.U.cur.kind,h:CC.host.picks})));}
+ const r=await p.evaluate(()=>{const st=CC.host.st,all=[...st.deck,...st.discard,...st.players.flatMap(p=>p.hand)];return{round:st.round,pos:st.players.map(p=>p.pos),shown:CC.U.shown,tok:CC.Board.S.tok.map(t=>t.cell),cards:new Set(all).size===all.length&&all.length===E.allCards(st.cfg.mode).length,rank:st.ranking,goal:st.cfg.goal};});
+ const ok=!err.length&&!ext.length&&r.cards&&JSON.stringify(r.pos)===JSON.stringify(r.shown)&&JSON.stringify(r.pos)===JSON.stringify(r.tok)&&r.pos[r.rank[0]]>=r.goal;if(!ok)bad++;console.log(ok?'OK':'NG',name,JSON.stringify(r),err,ext);
+ if(o.shot){await p.waitForTimeout(500);await p.screenshot({path:'/tmp/s/'+o.shot+'.png'});}await c.close();};
+await run('A 人1+CPU3',{mode:'A',hum:1,n:4,shot:'res_p'});await run('B 人1+CPU3',{mode:'B',hum:1,n:4,vp:{width:667,height:375},shot:'res_l'});await run('A CPUだけ4',{mode:'A',hum:0,n:4});await run('B CPUだけ2',{mode:'B',hum:0,n:2,cfg:{goal:15}});await run('A 人4 手札5残2',{mode:'A',hum:4,n:4,cfg:{s:5,l:2,goal:15}});await run('A 人2 残0 ロープ5',{mode:'A',hum:2,n:3,cfg:{l:0,m:5,goal:30}});
+await b.close();srv.close();process.exit(bad?1:0);})();
