@@ -88,6 +88,7 @@ async function handle(m,h){
   else if(m.k==='set'){U.setm[m.p]=true;renderTray();renderP();if(!isMine(m.p))Snd.se('flip');}
   else if(m.k==='unset'){U.setm[m.p]=false;renderTray();renderP();}
   else if(m.k==='info'){toast(m.t);if(m.v&&U.v){m.v.players.forEach((p,i)=>{Object.assign(U.v.players[i],{away:p.away,h:p.h,peer:p.peer,type:p.type});});renderP();}}
+  else if(m.k==='tie')await tieRound(m);
   else if(m.k==='round')await playRound(m);
   else if(m.k==='next')await nextRound(m);}
 function enter(m){const v=U.v=m.v;closeCur();$('#cover').classList.add('hide');if(!$('#sheetbg').classList.contains('hide')&&!sheetNox)closeSheet();show('game');clearStage();
@@ -109,6 +110,7 @@ function setAlt(i,val){U.shown[i]=val;const e=$('#pl'+i+' .al span');if(e)e.text
 function active(i){U.act=i;Board.S.active=i;document.querySelectorAll('.pl').forEach((e,j)=>e.classList.toggle('act',i===j));}
 function renderTray(){const v=U.v,top=v.discard[v.discard.length-1],plot=v.phase==='plot';const slots=el('div',{cls:'slots',id:'slots'},v.players.map((p,i)=>{const C=ART.PC[i],c=U.cur,own=c&&c.seat===i&&c.kind==='plot',pl=own&&c.placed;
     const s=el('div',{cls:'slot'+(own?' mine':''),css:`border-color:${C.c};color:${C.l}`,id:'slot'+i},el('span',{txt:C.m}));
+    if(v.phase==='tie'&&v.need.includes(i)&&!U.setm[i]){s.classList.add(U.cur&&U.cur.seat===i?'mine':'think');}
     if(plot&&U.inPlot){if(pl){s.classList.add('done');s.append(el('div',{cls:'mini',css:'background-image:'+face(pl.card)}));}else if(U.setm[i]){s.classList.add('done');s.append(el('div',{cls:'mini',css:'background-image:'+IMG.back}));}else if(!own)s.classList.add('think');}return s;}));
   $('#tray').replaceChildren(el('div',{cls:'mini pile deck',id:'deck','aria-label':'山札',css:'background-image:'+(v.deckN?IMG.back:'none')},el('em',{txt:'山札'}),el('b',{txt:v.deckN})),slots,el('div',{cls:'mini pile dis',id:'dis','aria-label':'捨て札',css:'background-image:'+(top?face(top):'none')},el('em',{txt:'捨て札'}),el('b',{txt:v.discard.length})));}
 function msg(t,btns){$('#mt').replaceChildren(...(Array.isArray(t)?t:[t]));$('#mb').replaceChildren(...(btns||[]));}
@@ -116,6 +118,7 @@ const btn=(t,f,sub,dis)=>el('button',{cls:'btn sm'+(sub?' sub':''),txt:t,disable
 function renderHand(anim){const c=U.cur,seat=c?c.seat:U.seat,h=(U.hands[seat]||[]);if(!anim&&c&&c.els&&c.els.length===h.length){}
   $('#hand').replaceChildren(...h.map((card,k)=>{const e=el('div',{cls:'card',role:'button',tabindex:0,'aria-label':E.cardName(card),'data-c':card,css:'background-image:'+face(card)});if(anim&&(anim===true||!anim.includes(card))){e.classList.add('new');e.style.animationDelay=k*70+'ms';}
     if(c&&c.kind==='plot'){if(c.sel===card&&!c.placed)e.classList.add('sel');if(c.placed&&c.placed.card===card)e.classList.add('gone');}
+    else if(c&&c.kind==='tie'){if(c.sel===card)e.classList.add('sel');}
     else if(c&&c.kind==='keep'){const k=c.keep.includes(card);if(k){e.classList.add('sel');e.append(el('span',{cls:'kp',txt:'残す'}));}else if(c.keep.length>=U.v.cfg.l){e.classList.add('off');e.append(el('span',{cls:'kp x',txt:'捨てる'}));}}
     else if(!c)e.classList.add('off');bindCard(e,card);return e;}));}
 function renderAll(){renderTop();renderP();renderTray();renderHand();}
@@ -128,14 +131,15 @@ function bindCard(e,card){if(D&&D.g&&D.card===card)e.classList.add('held');
     D.t=setTimeout(()=>{if(D&&!D.g){endDrag();vib(15);cardSheet(card);}},420);});
   e.addEventListener('keydown',k=>{if(k.key==='Enter'||k.key===' '){k.preventDefault();tapCard(card);}});}
 addEventListener('pointermove',ev=>{if(!D||ev.pointerId!==D.id)return;if(ev.pointerType==='mouse'&&!ev.buttons){const w=D.g;endDrag();if(w&&U.cur)renderHand();return;}
-  const c=U.cur;if(!D.g){if(Math.hypot(ev.clientX-D.x,ev.clientY-D.y)<=12)return;clearTimeout(D.t);if(!c||c.kind!=='plot'||c.placed)return;D.c=c;D.g=el('div',{cls:'card drag',css:'background-image:'+face(D.card)});document.body.append(D.g);const o=[...document.querySelectorAll('#hand .card')].find(x=>x.dataset.c===D.card);if(o)o.classList.add('held');$('#slots').classList.add('hot');Snd.se('pick');vib(8);if(c.sel!==D.card){c.sel=D.card;c.dir=defDir();preview();}}
+  const c=U.cur;if(!D.g){if(Math.hypot(ev.clientX-D.x,ev.clientY-D.y)<=12)return;clearTimeout(D.t);if(!c||c.kind==='keep'||c.placed)return;D.c=c;D.g=el('div',{cls:'card drag',css:'background-image:'+face(D.card)});document.body.append(D.g);const o=[...document.querySelectorAll('#hand .card')].find(x=>x.dataset.c===D.card);if(o)o.classList.add('held');$('#slots').classList.add('hot');Snd.se('pick');vib(8);if(c.sel!==D.card){c.sel=D.card;c.dir=defDir();if(c.kind==='plot')preview();else tieMsg();}}
   D.g.style.left=ev.clientX-D.w/2+'px';D.g.style.top=ev.clientY-D.h*.7+'px';});
-function dragUp(ev){if(!D||ev.pointerId!==D.id)return;const d=D,x=ev.clientX,y=ev.clientY,moved=Math.hypot(x-d.x,y-d.y)>12;endDrag();if(ev.type!=='pointerup'){if(d.g&&U.cur){renderHand();plotMsg();}return;}
-  if(d.g){if(U.cur!==d.c||!U.cur||U.cur.kind!=='plot')return;const r=$('#slots').getBoundingClientRect(),a=$('#area').getBoundingClientRect();if((x>r.left-40&&x<r.right+40&&y>r.top-40&&y<r.bottom+30)||(x>a.left&&x<a.right&&y>a.top&&y<a.bottom))place(d.card);else{renderHand();plotMsg();}}
+function dragUp(ev){if(!D||ev.pointerId!==D.id)return;const d=D,x=ev.clientX,y=ev.clientY,moved=Math.hypot(x-d.x,y-d.y)>12;endDrag();if(ev.type!=='pointerup'){if(d.g&&U.cur){renderHand();handMsg();}return;}
+  if(d.g){if(U.cur!==d.c||!U.cur)return;const r=$('#slots').getBoundingClientRect(),a=$('#area').getBoundingClientRect();if((x>r.left-40&&x<r.right+40&&y>r.top-40&&y<r.bottom+30)||(x>a.left&&x<a.right&&y>a.top&&y<a.bottom))U.cur.kind==='tie'?giveExtra(d.card):place(d.card);else{renderHand();handMsg();}}
   else if(!moved)tapCard(d.card);}
 addEventListener('pointerup',dragUp);addEventListener('pointercancel',dragUp);
-const dropAll=()=>{if(!D)return;const g=D.g;endDrag();if(g&&U.cur){renderHand();U.cur.kind==='plot'&&plotMsg();}};addEventListener('blur',dropAll);document.addEventListener('visibilitychange',()=>{if(document.hidden)dropAll();});
+const dropAll=()=>{if(!D)return;const g=D.g;endDrag();if(g&&U.cur){renderHand();handMsg();}};addEventListener('blur',dropAll);document.addEventListener('visibilitychange',()=>{if(document.hidden)dropAll();});
 function tapCard(card){const c=U.cur;if(!c||c.done){Snd.se('tap');cardSheet(card);return;}
+  if(c.kind==='tie'){if(c.sel===card){giveExtra(card);return;}c.sel=card;Snd.se('pick');vib(8);renderHand();tieMsg();return;}
   if(c.kind==='plot'){if(c.placed)return;if(c.sel===card){place(card);return;}c.sel=card;c.dir=defDir();Snd.se('pick');vib(8);renderHand();plotMsg();preview();}
   else{const l=U.v.cfg.l,k=c.keep.indexOf(card);if(k>=0)c.keep.splice(k,1);else{if(c.keep.length>=l)c.keep.shift();c.keep.push(card);}Snd.se('pick');vib(8);renderHand();keepMsg();}}
 /* 位置交換の向き */
@@ -143,11 +147,11 @@ const nb=d=>E.neighbor(U.v.players.map(p=>p.pos),U.cur.seat,d);
 const defDir=()=>U.cur.sel&&U.cur.sel.slice(0,2)==='s1'?(nb(1)>=0||nb(-1)<0?1:-1):1;
 function preview(){const c=U.cur,v=U.v;if(!c||c.kind!=='plot'||!(c.placed||c.sel)){Board.S.preview=null;return;}const card=c.placed?c.placed.card:c.sel,n=E.num(card),i=c.seat,pos=v.players.map(p=>p.pos),m=E.baseM(v);
   if(E.active(v,'fog')){Board.S.preview=null;return;}
-  const far=E.climb(pos,i,99,m,v.cfg.goal+E.OVER,v.cfg.m),pv={m,cap:far.capped?far.to:null};
+  const far=E.climb(pos,i,99,m,v.cfg.goal+E.OVER),pv={m,cap:far.capped?far.to:null};
   if(!E.isSkill(card)){const r=E.reach(v,i,n);pv.to=r.to;pv.label='+'+(r.to-pos[i]);}
   else if(n===1){const j=nb(c.dir);if(j>=0){pv.to=pos[j];pv.label=c.dir>0?'▲':'▼';}pv.cap=null;}
-  else if(n===5){const top=Math.max(...pos);if(top>pos[i]){const r=E.climb(pos,i,top-pos[i],m+2,99,v.cfg.m);pv.to=r.to;pv.label='+'+(r.to-pos[i]);}pv.cap=null;}else if(n!==3)pv.cap=null;
-  if(pv.cap!=null&&pv.cap<pos[i])pv.cap=null;Board.S.preview=pv;if(!Board.isAll()&&!Board.manual)Board.focusSpan(pos[i],Math.max(pv.to||0,pos[i]));}
+  else if(n===5){const top=Math.max(...pos);if(top>pos[i]){const r=E.climb(pos,i,top-pos[i],m+2,99);pv.to=r.to;pv.label='+'+(r.to-pos[i]);}pv.cap=null;}else if(n!==3)pv.cap=null;
+  Board.S.preview=pv;if(!Board.isAll()&&!Board.manual)Board.focusSpan(pos[i],Math.max(pv.to||0,pos[i]));}
 function plotMsg(){const c=U.cur;if(!c)return;const others=U.v.players.map((p,i)=>i).filter(i=>i!==c.seat&&!U.setm[i]);
   if(c.placed){const online=mode!=='local',more=!online&&nextHuman(c.seat)>=0;const b=[btn('選び直す',()=>{unplace();},1)];
     if(!online)b.push(btn(more?'次の人へ':'オープン!',commit));msg(online?(others.length?waitText(others):'まもなくオープン'):'これでいい?',b);return;}
@@ -162,10 +166,24 @@ const nextHuman=i=>{const k=U.mine.indexOf(i);return k>=0&&k<U.mine.length-1?U.m
 function commit(){const c=U.cur;if(!c||c.done)return;c.done=true;const n=nextHuman(c.seat);Snd.se('flip');vib(20);const p=c.placed;closeCur();U.setm[c.seat]=true;renderTray();host.pick(c.seat,p.card,p.dir,U.v.round);if(n>=0)turnOf(n,'plot');else{renderHand();waiting();}}
 function waiting(){const w=U.v.players.map((p,i)=>i).filter(i=>!U.setm[i]);msg(w.length?waitText(w):'まもなくオープン');}
 function closeCur(){endDrag();U.cur=null;Board.S.preview=null;}
-function turnOf(i,kind){const go=()=>{U.seat=i;Board.S.me=i;U.cur={seat:i,kind,sel:null,placed:null,keep:[],dir:1};renderP();renderTray();renderHand();kind==='plot'?plotMsg():keepMsg();Snd.se('turn');};
-  if(U.mine.length>1){const c=$('#cover');U.cur=null;$('#hand').replaceChildren();c.replaceChildren(el('div',{cls:'mk',css:'background:'+ART.PC[i].c,txt:ART.PC[i].m}),el('h2',{txt:nm(i)+'の番'}),el('p',{txt:'端末をわたして、ほかの人は画面を見ないでください。'}),el('button',{cls:'btn big',css:'width:auto',txt:kind==='plot'?'手札を見る':'手札を整理する',on:{click:()=>{c.classList.add('hide');go();}}}));c.classList.remove('hide');}else go();}
+function turnOf(i,kind){const go=()=>{U.seat=i;Board.S.me=i;U.cur={seat:i,kind,sel:null,placed:null,keep:[],dir:1};renderP();renderTray();renderHand();handMsg();Snd.se('turn');};
+  if(U.mine.length>1){const c=$('#cover');U.cur=null;$('#hand').replaceChildren();c.replaceChildren(el('div',{cls:'mk',css:'background:'+ART.PC[i].c,txt:ART.PC[i].m}),el('h2',{txt:nm(i)+'の番'}),el('p',{txt:'端末をわたして、ほかの人は画面を見ないでください。'}),el('button',{cls:'btn big',css:'width:auto',txt:kind==='plot'?'手札を見る':kind==='tie'?'追加カードをえらぶ':'手札を整理する',on:{click:()=>{c.classList.add('hide');go();}}}));c.classList.remove('hide');}else go();}
+const handMsg=()=>{const k=U.cur&&U.cur.kind;k==='plot'?plotMsg():k==='tie'?tieMsg():k==='keep'&&keepMsg();};
+/* 同じ数字・同じマスのとき: 追加カード */
+function tieMsg(){const c=U.cur;if(!c)return;msg(c.sel?`追加で ${E.num(c.sel)} を出す?`:[el('b',{css:'color:var(--gold)',txt:'もう1枚 '}),'小さい方が先、大きい方が後'],c.sel?[btn('出す',()=>giveExtra(c.sel))]:[]);}
+function giveExtra(card){const c=U.cur;if(!c||c.kind!=='tie'||c.done)return;c.done=true;const i=c.seat,n=nextTie(i),step=U.v.plays.find(x=>x.p===i).ex.length;closeCur();U.setm[i]=true;U.hands[i]=U.hands[i].filter(x=>x!==card);Snd.se('put');vib(14);renderHand();renderTray();mode==='client'?Net.send({k:'extra',card,round:U.v.round,step}):host.extra(i,card,U.v.round,step);if(n>=0)turnOf(n,'tie');else waitTie();}
+const nextTie=i=>{const l=U.mine.filter(j=>U.v.need.includes(j)&&!U.setm[j]),k=l.find(j=>j>i);return k==null?-1:k;};
+function waitTie(){const w=U.v.need.filter(i=>!U.setm[i]);msg(w.length?waitText(w):'まもなくオープン');}
+async function showOpen(plays,quick){const P=U.v.players,band=$('#band');Board.focusMany(P.map((_,i)=>i));band.className='show big';band.replaceChildren(...plays.map(x=>el('div',{cls:'rc',id:'rc'+x.p},el('div',{cls:'in'},el('div',{cls:'f',css:'background-image:'+IMG.back}),el('div',{cls:'f b',css:'background-image:'+face(x.card)})),el('div',{cls:'exs'}),el('span',{cls:'who',css:'background:'+ART.PC[x.p].d,txt:P[x.p].name}))));layout();Snd.se('turn');if(!quick)await wait(420);
+  for(const x of plays){cardEl(x.p).classList.add('up');Snd.se('flip');vib(8);if(!quick)await wait(130);}U.opened=U.v.round;if(!quick)await wait(500);}
+async function showExtras(plays){let any=false;for(const x of plays){const b=cardEl(x.p).querySelector('.exs');while(b.children.length<(x.ex||[]).length){const c=x.ex[b.children.length];b.append(el('i',{css:'background-image:'+face(c)}));addLog(x.p,`${U.v.players[x.p].name}:追加カード ${E.num(c)}`);Snd.se('flip');any=true;await wait(160);}}if(any){vib(12);await wait(650);}}
+function toResolve(){U.inPlot=false;Board.S.fog=false;closeCur();$('#cover').classList.add('hide');U.fastNow=false;Board.manual=false;}
+async function tieRound(m){toResolve();U.v=m.v;renderTop(2);renderP();renderTray();renderHand();if(U.opened!==m.v.round||!cardEl(0)){msg('オープン!');await showOpen(m.v.plays);}await showExtras(m.v.plays);await tiePhase();}
+async function tiePhase(){const v=U.v,P=v.players;U.setm=P.map((p,i)=>!v.need.includes(i)||!!p.set);document.querySelectorAll('.rc').forEach(e=>e.classList.remove('now','past'));P.forEach((_,i)=>cardEl(i).classList.add(v.need.includes(i)?'now':'past'));renderTray();
+  await banner('もう1枚!',v.need.map(nm).join('・')+' 同じ数字・同じマス','ev',1300);if(host)setTimeout(()=>{if(host)host.ready();},60);const f=nextTie(-1);if(f>=0)turnOf(f,'tie');else{renderHand();waitTie();}}
 /* フェイズの始まり */
 async function phase(){const v=U.v;U.act=-1;Board.S.active=-1;if(v.phase==='end'){result();return;}
+  if(v.phase==='tie'){U.inPlot=false;Board.S.fog=false;Board.S.m=E.baseM(v);renderTop(2);await showOpen(v.plays,true);await showExtras(v.plays);await tiePhase();return;}
   U.inPlot=v.phase==='plot';Board.S.fog=U.inPlot&&E.active(v,'fog');Board.S.blizzard=E.active(v,'blizzard');Board.S.m=E.baseM(v);renderTop(v.phase==='plot'?1:4);renderP();renderTray();
   if(host)setTimeout(()=>{if(host)host.ready();},60);
   if(v.phase==='plot'){if(U.seat>=0)Board.focusP(U.mine[0],1);if(U.mine.length){turnOf(U.mine[0],'plot');if(!Opt.tut&&mode==='local'&&v.round===1)tutorial();}else{renderHand();msg('CPUどうしの対戦を見ています');}}
@@ -176,24 +194,23 @@ const waitKeep=()=>msg(U.v.players.some((p,i)=>!U.setm[i])?'ほかの人が手�
 /* ---------- 解決の演出 ---------- */
 let banT=0;
 async function banner(t,s,cls,ms){const b=$('#banner');b.className='';b.replaceChildren(el('div',{},t,s?el('small',{txt:s}):null));void b.offsetWidth;const d=(ms||1100)*sp();b.style.setProperty('--bt',d+'ms');b.className='on '+(cls||'');await wait(ms||1100);b.className='';}
-function clearStage(){$('#band').className='';$('#band').replaceChildren();$('#dice').classList.add('hide');$('#evc').classList.add('hide');$('#banner').className='';endDrag();}
+function clearStage(){U.opened=0;$('#band').className='';$('#band').replaceChildren();$('#dice').classList.add('hide');$('#evc').classList.add('hide');$('#banner').className='';endDrag();}
 async function intro(){Board.S.active=-1;Board.focusCell(U.v.cfg.goal,1);const v=U.v;await banner(v.cfg.mode==='A'?'晴れの岩壁':'吹雪の雪山',`山頂は ${v.cfg.goal} マス目`,'ev',1500);Board.focusCell(0,1);await wait(500);await banner('登山開始!','','',1000);}
 function addLog(i,t,h){U.log.push({i,t,h});if(U.log.length>400)U.log.shift();}
 async function playRound(m){const v=m.v,old=U.v,ev=m.ev;closeCur();$('#cover').classList.add('hide');U.fastNow=false;Board.manual=false;
   // 出したカードを手札から消した表示にする
-  const nv=v;U.v=Object.assign({},old,{phase:'resolve'});U.inPlot=false;old.players.forEach((p,i)=>U.v.players[i]=Object.assign({},p,{n:p.n-1}));Board.S.fog=false;renderP();renderTray();renderHand();msg('解決中…');
+  const nv=v;U.v=Object.assign({},old,{phase:'resolve',players:old.players.map((p,i)=>Object.assign({},p,{n:nv.players[i].n}))});U.inPlot=false;Board.S.fog=false;renderP();renderTray();renderHand();msg('解決中…');
   for(const e of ev)await play(e,nv);
   U.v=nv;U.shown=nv.players.map(p=>p.pos);Board.setPos(U.shown);U.setm=nv.players.map(()=>false);U.fastNow=false;active(-1);clearStage();layout();renderAll();
   if(nv.phase==='end')await finale();await phase();}
 const cardEl=i=>$('#rc'+i);
 async function play(e,nv){const P=U.v.players;
-  if(e.t==='reveal'){renderTop(2);const band=$('#band');Board.focusMany(P.map((_,i)=>i));band.className='show big';band.replaceChildren(...e.plays.map(x=>el('div',{cls:'rc',id:'rc'+x.p},el('div',{cls:'in'},el('div',{cls:'f',css:'background-image:'+IMG.back}),el('div',{cls:'f b',css:'background-image:'+face(x.card)})),el('span',{cls:'who',css:'background:'+ART.PC[x.p].d,txt:P[x.p].name}))));placeBand();U.plays=e.plays;Snd.se('turn');await wait(420);
-    for(const x of e.plays){cardEl(x.p).classList.add('up');Snd.se('flip');vib(8);await wait(130);}await wait(500);
-    const ord=e.plays.slice().sort((a,b)=>E.num(a.card)-E.num(b.card)||e.pos[a.p]-e.pos[b.p]||a.p-b.p);ord.forEach((x,k)=>{const c=cardEl(x.p);c.style.order=k;});for(let k=0;k<ord.length;k++){const c=cardEl(ord[k].p);c.prepend(el('span',{cls:'od',txt:k+1}));c.classList.add('now');Snd.se('order');await wait(170);c.classList.remove('now');}await wait(350);band.className='show strip';layout();await wait(250);U.k=0;}
+  if(e.t==='reveal'){renderTop(2);const band=$('#band');if(U.opened!==e.round||!cardEl(0))await showOpen(e.plays);await showExtras(e.plays);U.opened=0;document.querySelectorAll('.rc').forEach(x=>x.classList.remove('now','past'));
+    const ord=e.order.map(i=>e.plays.find(x=>x.p===i));ord.forEach((x,k)=>{const c=cardEl(x.p);c.style.order=k;});for(let k=0;k<ord.length;k++){const c=cardEl(ord[k].p);c.prepend(el('span',{cls:'od',txt:k+1}));c.classList.add('now');Snd.se('order');await wait(170);c.classList.remove('now');}await wait(350);band.className='show strip';layout();await wait(250);U.k=0;}
   else if(e.t==='turn'){const i=e.p;U.fastNow=P[i].type==='cpu'||P[i].away;document.querySelectorAll('.rc.now').forEach(x=>{x.classList.remove('now');x.classList.add('past');});const c=cardEl(i);c.classList.add('now');const od=c.querySelector('.od');if(od)od.textContent=++U.k;active(i);Board.focusP(i,1.25);const n=E.num(e.card),sk=E.isSkill(e.card);msg([el('b',{css:'color:var(--gold)',txt:P[i].name}),sk?` ${E.SKILLS[n].name}`:` 登攀 ${n}`]);addLog(i,`${P[i].name}:${E.cardName(e.card)}`);
     if(sk){Snd.se('skill');const b=$('#band');await banner(E.SKILLS[n].name,P[i].name,'',900);}else await wait(isMine(i)?420:480);}
   else if(e.t==='move'){const st=e.to-e.from;let k=0;if(st)await act(Board.hop(e.p,e.to,230*sp(),c=>{Snd.se('step',k++);setAlt(e.p,c);if(isMine(e.p))vib(6);}));if(st)Board.float(e.p,'+'+st,'#ffd95e');
-    if(e.capped){Board.twang(e.p);Snd.se('twang');vib([12,30,12]);const by=e.by>=0?P[e.by].name:'';Board.float(e.p,'ロープ限界','#ff8f86');if(e.by>=0)Board.float(e.by,'ここから'+e.lim+'マスまで','#fff');msg(`${by}とのロープが限界`);addLog(null,`下の${by}とのロープで ${e.to} マスまで`);await wait(650);}else{if(!st)Board.float(e.p,'±0','#fff');addLog(null,`${e.from} → ${e.to} マス`);await wait(300);}}
+    if(e.capped){Board.twang(e.p);Snd.se('twang');vib([12,30,12]);const by=e.by>=0?P[e.by].name:'';Board.float(e.p,'ロープ限界','#ff8f86');msg(`${by}とのロープが限界`);addLog(null,`下の${by}とのロープで ${e.to} マスまで`);await wait(650);}else{if(!st)Board.float(e.p,'±0','#fff');addLog(null,`${e.from} → ${e.to} マス`);await wait(300);}}
   else if(e.t==='swap'){Snd.se('event');Board.focusMany([e.p,e.q]);await wait(200);await act(Board.swap(e.p,e.q,e.a,e.b,620*sp()));setAlt(e.p,e.a);setAlt(e.q,e.b);addLog(null,`${P[e.q].name}と交換(${e.b} ⇄ ${e.a})`);await wait(350);}
   else if(e.t==='haken'){Board.float(e.p,'固定!','#7fd4ee');Snd.se('safe');e.hit.forEach(j=>Board.float(j,'ロープ −1','#ff8f86'));addLog(null,e.hit.length?`滑落しない。下の${e.hit.length}人はロープ −1`:'滑落しない');await wait(750);}
   else if(e.t==='sling'){await rollDie(e.roll,'b');Board.float(e.p,`${e.steps}マス`,'#7fd4ee');addLog(null,`追加ダイス ${e.roll} → ${e.steps}マス`);await wait(350);$('#dice').classList.add('hide');}
@@ -242,7 +259,7 @@ function howto(){const c=Object.assign({},E.DEFAULTS,Lobby?Lobby.cfg:{}),D=E.DEC
   const row=(n,icon,t,d)=>el('div',{cls:'st'},el('b',{txt:n}),ic(icon),el('div',{},el('strong',{txt:t}),d));
   sheet('あそびかた',tabs([
    ['きほん',()=>[el('div',{cls:'lab'},'カードの数字がもつ3つの意味'),el('div',{cls:'tri3'},el('div',{},ic('swap'),el('strong',{txt:'順番'}),'小さい順に進む'),el('div',{},ic('foot'),el('strong',{txt:'進む数'}),'登攀カードだけ'),el('div',{},ic('die'),el('strong',{txt:'滑落の目'}),'出目と同じなら滑落')),el('table',{cls:'tb'},[['山頂','flag',c.goal,'マス目'],['ロープ制限','rope',c.m,'マス(1つ下の人から)'],['手札','cards',c.s,'枚まで引く'],['残す手札','cards',c.l,'枚']].map(([a,i,n,u])=>el('tr',{},el('th',{},a),el('td',{},ic(i),' ',el('b',{txt:n}),' '+u)))),el('div',{cls:'lab'},ic('skull'),'滑落すると'),el('p',{css:'margin:0;font-size:14px;line-height:1.7',txt:`自分を除いて一番下にいる人の位置から、ロープ制限(${c.m})の数だけ下のマスへ落ちます。2人以上なら、下にいる人から順に落ちます。`}),el('p',{css:'margin:4px 0 0;font-size:13px;line-height:1.7',txt:'先に落ちた人の位置も基準に入ります。もともとそのマス以下にいる人は動きません。0マスより下には落ちません。'})]],
-   ['流れ',()=>[row(1,'cards','補充',`手札が${c.s}枚になるまで山札から引く。`),row(2,'hand','カードをえらぶ','全員が1枚を裏向きで出し、同時にオープン。'),row(3,'foot','小さい順に進む','同じ数字なら、下のマスにいる人が先。それも同じなら席順。'),row('!','rope','ロープ制限','1つ下の人からの距離で決まる。滑落で制限より離れてしまった人も、上の人のマスまでは登れる。'),row(4,'die','ダイス','出目と同じ数字を出した人は全員滑落。'),row(5,'log','手札整理',`${c.l}枚だけ残し、ほかは捨て札へ。`),el('div',{cls:'lab'},'ダイスの出目'),el('table',{cls:'tb'},el('tr',{},el('th',{txt:'モード'}),el('th',{txt:'滑落の目'}),el('th',{txt:'イベントの目'})),['A','B'].map(m=>el('tr',{},el('td',{txt:m==='A'?'A 基本':'B ハイテンポ'}),el('td',{},el('b',{txt:E.slipFaces(m).join(' ')})),el('td',{},el('b',{txt:E.eventFaces(m).join(' ')})))))]],
+   ['流れ',()=>[row(1,'cards','補充',`手札が${c.s}枚になるまで山札から引く。`),row(2,'hand','カードをえらぶ','全員が1枚を裏向きで出し、同時にオープン。'),row(3,'foot','小さい順に進む','同じ数字なら、オープンしたときに下のマスにいる人が先。'),row('+','cards','同じ数字で同じマスなら','手札からもう1枚ずつ出す。小さい方が先、大きい方が後。それも同じなら、さらに1枚。追加カードは順番を決めるだけで、滑落の目にもならない。'),row('!','rope','ロープ制限','1つ下の人との差が制限以上のときは進めない。同じマスや上に人がいても同じ。一番下の人は止まらない。'),row(4,'die','ダイス','出目と同じ数字を出した人は全員滑落。'),row(5,'log','手札整理',`${c.l}枚だけ残し、ほかは捨て札へ。`),el('div',{cls:'lab'},'ダイスの出目'),el('table',{cls:'tb'},el('tr',{},el('th',{txt:'モード'}),el('th',{txt:'滑落の目'}),el('th',{txt:'イベントの目'})),['A','B'].map(m=>el('tr',{},el('td',{txt:m==='A'?'A 基本':'B ハイテンポ'}),el('td',{},el('b',{txt:E.slipFaces(m).join(' ')})),el('td',{},el('b',{txt:E.eventFaces(m).join(' ')})))))]],
    ['カード',()=>[el('div',{cls:'lab'},'登攀カード(数字のぶん登る)'),el('table',{cls:'tb'},el('tr',{},el('th',{txt:'数字'}),[1,2,3,4,5].map(n=>el('td',{},el('b',{txt:n})))),el('tr',{},el('th',{txt:'枚数'}),[1,2,3,4,5].map(n=>el('td',{txt:D.climb[n]})))),el('div',{cls:'lab'},'スキルカード(進まない代わりに効果)'),...[1,2,3,4,5].map(n=>{const S=E.SKILLS[n];return li('#20264d',S.icon,n,S.name,[S.tag,D.skill[n]+'枚'].concat(n===1?['Aだけ']:[]),S.text);}),el('p',{css:'font-size:13px;margin:4px 0',txt:'モードBでは、数字1のカードは使いません。'})]],
    ['イベント',()=>Object.entries(E.EVENTS).map(([k,V])=>li({blizzard:'#4a6fa5',clear:'#2f8fb8',rock:'#8a5a44',belay:'#2f8f74',fog:'#76809a'}[k],V.icon,null,V.name,[V.tag,D.event[k]+'枚'],V.text))],
    ['勝ち方',()=>[row(1,'flag','山頂に着く',`${c.goal}マス目以上に登る。`),row(2,'die','その手番を生き残る','ダイスとイベントのあとも、山頂のマス以上にいれば勝ち。滑落したら失敗。'),el('div',{cls:'lab'},'同じターンに2人以上が着いたとき'),el('table',{cls:'tb'},[['1','より高いマスにいる人'],['2','同じマスなら、出したカードの数字が小さい人'],['3','それも同じなら、先に進み終わった人']].map(([a,b])=>el('tr',{},el('th',{txt:a}),el('td',{txt:b})))),el('p',{css:'font-size:13px;line-height:1.7;margin:0',txt:`山頂の先の +1〜+${E.OVER} のマスは、この順位を決めるために使います。`})]]]));}
@@ -311,7 +328,7 @@ const NH={
   left(h,peer){if(host&&Lobby&&Lobby.started&&host.st.phase!=='end'){const i=host.st.players.findIndex(p=>p.h===h&&p.peer===peer);if(i>=0&&!host.st.players[i].away){host.away(i,true);tell(`${host.st.players[i].name}との接続が切れました。CPUが代わります`);}return;}
     if(host&&host.st.phase==='end'){const i=host.st.players.findIndex(p=>p.h===h);if(i>=0)host.st.players[i].away=true,U.v&&(U.v.players[i].away=true);return;}
     if(Lobby){const s=Lobby.seats.find(x=>x.h===h&&x.peer===peer);if(s){toast(`${s.name}が部屋を出ました`);if(Lobby.random)Lobby.seats.splice(Lobby.seats.indexOf(s),1);else Object.assign(s,{type:'cpu',h:'',peer:'',persona:'',name:CPUN.find(n=>!Lobby.seats.some(q=>q.name===n))});renderSetup();pushLobby();}}},
-  input(h,d){if(!host)return;const i=host.st.players.findIndex(p=>p.h===h&&!p.away);if(i<0)return;if(d.k==='pick')host.pick(i,String(d.card),d.dir,d.round);else if(d.k==='unpick')host.unpick(i,d.round);else if(d.k==='keep')host.keep(i,d.cards,d.round);},
+  input(h,d){if(!host)return;const i=host.st.players.findIndex(p=>p.h===h&&!p.away);if(i<0)return;if(d.k==='pick')host.pick(i,String(d.card),d.dir,d.round);else if(d.k==='unpick')host.unpick(i,d.round);else if(d.k==='extra')host.extra(i,String(d.card),d.round,d.step);else if(d.k==='keep')host.keep(i,d.cards,d.round);},
   /* 参加者側 */
   fromHost(d){if(d.k==='lobby'){if(U.v)stopGame();U.latest=null;if(sheetNox)closeSheet();Lobby={cfg:d.cfg,seats:d.seats,random:d.random,online:true};mode='client';if(screen!=='setup')show('setup');renderSetup();}
     else if(d.k==='g'&&d.m){if(sheetNox)closeSheet();if(!Lobby||!Lobby.started)Lobby={cfg:d.m.v?d.m.v.cfg:{},seats:d.m.v?d.m.v.players:[],online:true,started:true};if(d.m.v&&d.hand)U.latest={v:d.m.v,hand:d.hand};else if(d.m.k==='info'&&d.m.v&&U.latest)U.latest.v.players.forEach((p,i)=>Object.assign(p,{away:d.m.v.players[i].away,h:d.m.v.players[i].h,peer:d.m.v.players[i].peer}));

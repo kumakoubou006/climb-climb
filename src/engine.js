@@ -64,21 +64,20 @@ const active=(st,k)=>st.fx[k]>=st.round&&st.fx[k]>0;
 const baseM=st=>Math.max(1,st.cfg.m-(active(st,'blizzard')?1:0));
 const ropeOf=(st,i,mods)=>Math.max(1,baseM(st)-((mods&&mods[i])||0));
 function belowOf(pos,i,at){let b=-1;for(let j=0;j<pos.length;j++)if(j!==i&&pos[j]<=at&&pos[j]>b)b=pos[j];return b;}
-/* 1マスずつ登る。1つ下のプレイヤーとの差がロープを超える手前で止まる。
-   滑落のせいで、動く前から差が本来の制限(m0)を超えている人は、すぐ上の人のマスまでは止まらずに登れる */
-function climb(pos,i,steps,lim,max,m0){
-  let p=pos[i],capped=false,by=-1;const b0=belowOf(pos,i,p);let free=-1;
-  if(b0>=0&&p-b0>m0){free=99;for(let j=0;j<pos.length;j++)if(j!==i&&pos[j]>p&&pos[j]<free)free=pos[j];if(free===99)free=-1;}
+/* 1マスずつ登る。1つ下のプレイヤーとの差がロープの制限以上なら、次の1マスには進めない。
+   上に人がいても例外はない。下にだれもいない人は止まらない */
+function climb(pos,i,steps,lim,max){
+  let p=pos[i],capped=false,by=-1;
   for(let k=0;k<steps;k++){
-    const np=p+1;if(np>max)break;
-    const b=belowOf(pos,i,np);
-    if(b>=0&&np-b>lim&&np>free){capped=true;by=pos.findIndex((v,j)=>j!==i&&v===b);break;}
-    p=np;
+    if(p+1>max)break;
+    const b=belowOf(pos,i,p-1); // 同じマスの人は基準にしない
+    if(b>=0&&p-b>=lim){capped=true;by=pos.findIndex((v,j)=>j!==i&&v===b);break;}
+    p++;
   }
   return{to:p,capped,by};
 }
 /* 今の位置から、ロープで行ける一番上のマス(steps上限つき) */
-function reach(st,i,steps){return climb(st.players.map(p=>p.pos),i,steps,ropeOf(st,i),st.cfg.goal+OVER,st.cfg.m);}
+function reach(st,i,steps){return climb(st.players.map(p=>p.pos),i,steps,ropeOf(st,i),st.cfg.goal+OVER);}
 function neighbor(pos,i,dir){
   let best=-1;const n=pos.length;
   for(let k=1;k<n;k++){const j=(i+k)%n;
@@ -86,19 +85,21 @@ function neighbor(pos,i,dir){
   return best;
 }
 function slipTo(pos,i,m){let b=99;for(let j=0;j<pos.length;j++)if(j!==i&&pos[j]<b)b=pos[j];return Math.min(pos[i],Math.max(0,b-m));}
+/* 進む順番。数字 → オープン時に下のマス → 追加カードの数字 → 席順 */
+function sameSoFar(a,b,pos){if(num(a.card)!==num(b.card)||pos[a.p]!==pos[b.p])return false;const x=a.ex||[],y=b.ex||[];return x.length===y.length&&x.every((c,i)=>num(c)===num(y[i]));}
+function before(a,b,pos){let d=num(a.card)-num(b.card)||pos[a.p]-pos[b.p];if(d)return d;const x=a.ex||[],y=b.ex||[];for(let i=0;i<Math.min(x.length,y.length);i++)if((d=num(x[i])-num(y[i])))return d;return a.p-b.p;}
+/* 追加カードを出す人。同じ数字・同じマス(追加カードも同じ)で、全員に手札があるときだけ */
+function needExtra(st){const pos=st.players.map(p=>p.pos),out=[];for(const a of st.plays){const g=st.plays.filter(b=>sameSoFar(a,b,pos));if(g.length>1&&g.every(b=>st.players[b.p].hand.length))out.push(a.p);}return out;}
 /* 解決フェイズ。pos を書き換え、できごとを ev に積む */
 function resolvePlays(pos,plays,ctx,ev){
-  const {roll,lim,max,m0}=ctx,mods=pos.map(()=>0),safe=pos.map(()=>false),order=[];
-  const rest=plays.slice();
-  while(rest.length){
-    let bi=0;
-    for(let k=1;k<rest.length;k++){const a=rest[k],b=rest[bi],na=num(a.card),nb=num(b.card);
-      if(na<nb||(na===nb&&(pos[a.p]<pos[b.p]||(pos[a.p]===pos[b.p]&&a.p<b.p))))bi=k;}
-    const {p,card,dir}=rest.splice(bi,1)[0],n=num(card);order.push(p);
+  const {roll,lim,max}=ctx,mods=pos.map(()=>0),safe=pos.map(()=>false),order=[];
+  const start=pos.slice(),seq=plays.slice().sort((a,b)=>before(a,b,start));
+  for(const {p,card,dir} of seq){
+    const n=num(card);order.push(p);
     const L=Math.max(1,lim-mods[p]);
     if(ev)ev.push({t:'turn',p,card});
     if(!isSkill(card)){
-      const r=climb(pos,p,n,L,max,m0);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:n,capped:r.capped,by:r.by,lim:L});pos[p]=r.to;
+      const r=climb(pos,p,n,L,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:n,capped:r.capped,by:r.by,lim:L});pos[p]=r.to;
     }else if(n===1){
       const j=neighbor(pos,p,dir<0?-1:1);
       if(j<0){if(ev)ev.push({t:'fizzle',p,why:'none'});}
@@ -107,7 +108,7 @@ function resolvePlays(pos,plays,ctx,ev){
       safe[p]=true;const hit=[];for(let j=0;j<pos.length;j++)if(pos[j]<pos[p]){mods[j]++;hit.push(j);}
       if(ev)ev.push({t:'haken',p,hit});
     }else if(n===3){
-      const d=roll(),s=Math.ceil(d/2),r=climb(pos,p,s,L,max,m0);
+      const d=roll(),s=Math.ceil(d/2),r=climb(pos,p,s,L,max);
       if(ev)ev.push({t:'sling',p,roll:d,steps:s},{t:'move',p,from:pos[p],to:r.to,want:s,capped:r.capped,by:r.by,lim:L});pos[p]=r.to;
     }else if(n===4){
       const mv=[];for(let j=0;j<pos.length;j++)if(pos[j]>pos[p])mv.push({p:j,from:pos[j],to:pos[j]-1});
@@ -116,19 +117,23 @@ function resolvePlays(pos,plays,ctx,ev){
     }else{
       const top=Math.max(...pos);
       if(top<=pos[p]){if(ev)ev.push({t:'fizzle',p,why:'top'});}
-      else{const r=climb(pos,p,top-pos[p],L+2,max,m0);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,lim:L+2,spurt:true});pos[p]=r.to;}
+      else{const r=climb(pos,p,top-pos[p],L+2,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,lim:L+2,spurt:true});pos[p]=r.to;}
     }
   }
   return{order,safe,mods};
 }
-/* picks: [{card,dir}] 席順。まるごと1ターンぶん(手札整理の前まで)進めて、できごとの列を返す */
-function playRound(st,picks){
-  const ev=[],P=st.players,n=P.length,pos=P.map(p=>p.pos),max=st.cfg.goal+OVER;
-  const plays=picks.map((k,i)=>({p:i,card:k.card,dir:k.dir||1}));
-  for(const x of plays){const h=P[x.p].hand,k=h.indexOf(x.card);if(k<0)throw Error('手札にないカード '+x.card);h.splice(k,1);}
+/* picks: [{card,dir}] 席順。オープンして、追加カードがいる人を返す */
+function take(st,i,card){const h=st.players[i].hand,k=h.indexOf(card);if(k<0)throw Error('手札にないカード '+card);h.splice(k,1);}
+function openCards(st,picks){st.plays=picks.map((k,i)=>({p:i,card:k.card,dir:k.dir||1,ex:[]}));for(const x of st.plays)take(st,x.p,x.card);st.need=needExtra(st);st.phase=st.need.length?'tie':'resolve';return st.need;}
+function addExtras(st,cards){for(const i of st.need){take(st,i,cards[i]);st.plays.find(x=>x.p===i).ex.push(cards[i]);}st.need=needExtra(st);st.phase=st.need.length?'tie':'resolve';return st.need;}
+/* まとめて1ターン(自動対戦とテスト用) */
+function playRound(st,picks,ex){openCards(st,picks);while(st.need.length){const c=[];for(const i of st.need)c[i]=ex?ex(st,i):cpuExtra(st,i);addExtras(st,c);}return resolveRound(st);}
+/* 手札整理の前まで進めて、できごとの列を返す */
+function resolveRound(st){
+  const ev=[],P=st.players,pos=P.map(p=>p.pos),max=st.cfg.goal+OVER,plays=st.plays;
   const d6=()=>1+ri(st,6);
-  const seq=plays.slice();ev.push({t:'reveal',round:st.round,plays:seq,pos:pos.slice()});
-  const {order,safe}=resolvePlays(pos,plays,{roll:d6,lim:baseM(st),max,m0:st.cfg.m},ev);
+  ev.push({t:'reveal',round:st.round,plays:plays.slice(),pos:pos.slice(),order:plays.slice().sort((a,b)=>before(a,b,pos)).map(x=>x.p)});
+  const {order,safe}=resolvePlays(pos,plays,{roll:d6,lim:baseM(st),max},ev);
   const die=d6(),mode=st.cfg.mode,clear=active(st,'clear');
   const isEv=eventFaces(mode).includes(die);
   ev.push({t:'die',v:die,kind:isEv?'event':clear?'clear':'slip'});
@@ -144,17 +149,17 @@ function playRound(st,picks){
     const id=st.edeck.pop();st.ediscard.push(id);const moves=[];
     if(id==='rock'){const t=Math.max(...pos);pos.forEach((v,i)=>{if(v===t)moves.push({p:i,from:v,to:Math.max(0,v-2)});});}
     if(id==='belay'){const t=Math.min(...pos),low=pos.map((v,i)=>v===t?i:-1).filter(i=>i>=0);
-      const old=pos.slice();for(const i of low){const r=climb(old,i,2,baseM(st),max,st.cfg.m);moves.push({p:i,from:t,to:r.to});}}
+      const old=pos.slice();for(const i of low){const r=climb(old,i,2,baseM(st),max);moves.push({p:i,from:t,to:r.to});}}
     for(const m of moves)pos[m.p]=m.to;
     if(id==='blizzard'||id==='clear'||id==='fog')st.fx[id]=st.round+1;
     ev.push({t:'event',id,moves});
   }
   P.forEach((p,i)=>{p.pos=pos[i];p.best=Math.max(p.best,pos[i]);});
-  for(const x of plays)st.discard.push(x.card);
-  st.last={plays,order,die};
+  for(const x of plays)st.discard.push(x.card,...x.ex);
+  st.last={plays,order,die};st.plays=null;st.need=null;
   if(pos.some(v=>v>=st.cfg.goal)){
     st.phase='end';
-    st.ranking=P.map((p,i)=>i).sort((a,b)=>pos[b]-pos[a]||num(plays[a].card)-num(plays[b].card)||order.indexOf(a)-order.indexOf(b));
+    st.ranking=P.map((p,i)=>i).sort((a,b)=>pos[b]-pos[a]||num(plays.find(x=>x.p===a).card)-num(plays.find(x=>x.p===b).card)||order.indexOf(a)-order.indexOf(b));
     ev.push({t:'win',ranking:st.ranking.slice(),winner:st.ranking[0]});
   }else st.phase='keep';
   return ev;
@@ -185,7 +190,7 @@ function scoreCards(st,i,samples,rand){
     const others=[];for(let j=0;j<n;j++)if(j!==i)others.push({p:j,card:pool[Math.floor(rand()*pool.length)],dir:1});
     for(const o of opts){
       const pos=pos0.slice();
-      resolvePlays(pos,others.concat({p:i,card:o.card,dir:o.dir}),{roll,lim,max,m0:st.cfg.m},null);
+      resolvePlays(pos,others.concat({p:i,card:o.card,dir:o.dir}),{roll,lim,max},null);
       o.gain+=pos[i]-pos0[i];
       let t=0;for(let j=0;j<n;j++)if(j!==i&&pos[j]>t)t=pos[j];
       o.end+=pos[i]-t;if(pos[i]>=goal&&pos[i]>=t)o.win++;else if(t>=goal)o.lose++;
@@ -225,17 +230,19 @@ function cpuPick(st,i,rand,samples){
   }
   return{card:best.card,dir:best.dir};
 }
-function cpuKeep(st,i,rand){
-  rand=rand||Math.random;
-  const p=st.players[i],per=p.persona||'careful',l=st.cfg.l,top=Math.max(...st.players.map(q=>q.pos)),me=p.pos;
-  const val=c=>{const n=num(c),sk=isSkill(c)?SKILLS[n].id:'';
+function keepVal(st,i){
+  const p=st.players[i],per=p.persona||'careful',top=Math.max(...st.players.map(q=>q.pos)),me=p.pos;
+  return c=>{const n=num(c),sk=isSkill(c)?SKILLS[n].id:'';
     if(per==='careful')return sk==='haken'?6:sk==='sling'?2.2:sk?1.5:n<=2?4.5-n*0.2:n===3?4:2.5;
     if(per==='gambler')return sk==='spurt'?(me<top?6.5:2):sk==='sling'?2:sk?0.5:n+1;
     return sk==='spurt'?(me<top?7:3):sk==='swap'?(me<top?5:2):sk==='pull'?(top>=st.cfg.goal-8?6:3.5):sk==='haken'?3:sk?2.5:n*0.7+1;};
-  return p.hand.slice().sort((a,b)=>val(b)-val(a)+(rand()-0.5)*0.2).slice(0,l);
 }
+function cpuKeep(st,i,rand){rand=rand||Math.random;const val=keepVal(st,i);return st.players[i].hand.slice().sort((a,b)=>val(b)-val(a)+(rand()-0.5)*0.2).slice(0,st.cfg.l);}
+/* 追加カード。ロープで止まりそうな大きい登攀なら後に、それ以外はいらない札を出す */
+function cpuExtra(st,i,rand){rand=rand||Math.random;const val=keepVal(st,i),x=st.plays.find(q=>q.p===i),n=num(x.card),late=!isSkill(x.card)&&n>baseM(st)?1.3:0;
+  return st.players[i].hand.slice().sort((a,b)=>(num(b)*late-val(b)*.7)-(num(a)*late-val(a)*.7)+(rand()-0.5))[0];}
 function rollPersona(r){return r<0.40?'careful':r<0.75?'gambler':'trick';}
 
-const E={OVER,SKILLS,EVENTS,PERSONAS,DECK,DEFAULTS,LIMITS,num,isSkill,cardName,allCards,allEvents,slipFaces,eventFaces,newGame,playRound,finishRound,startRound,active,baseM,ropeOf,reach,climb,belowOf,neighbor,slipTo,resolvePlays,scoreCards,cpuPick,cpuKeep,rollPersona,shuffle,rnd};
+const E={OVER,SKILLS,EVENTS,PERSONAS,DECK,DEFAULTS,LIMITS,num,isSkill,cardName,allCards,allEvents,slipFaces,eventFaces,newGame,playRound,finishRound,startRound,active,baseM,ropeOf,reach,climb,belowOf,neighbor,slipTo,resolvePlays,scoreCards,cpuPick,cpuKeep,cpuExtra,openCards,addExtras,resolveRound,needExtra,before,rollPersona,shuffle,rnd};
 if(typeof module!=='undefined'&&module.exports)module.exports=E;else root.E=E;
 })(typeof window!=='undefined'?window:globalThis);

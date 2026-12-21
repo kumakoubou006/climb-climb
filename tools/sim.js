@@ -19,7 +19,7 @@ function run(N,n,mode,D,cfg,opt){
     while(st.phase!=='end'&&st.round<200){
       const picks=st.players.map((p,i)=>fixed[p.persona]?fixed[p.persona](st,i,r):E.cpuPick(st,i,r,opt.samples||10));
       picks.forEach((k,i)=>{const c=k.card.slice(0,2);used[i][c]=(used[i][c]||0)+1;});
-      const ev=E.playRound(st,picks);R.rds++;R.turns+=n;
+      const ev=E.playRound(st,picks,(q,i)=>{R.ex=(R.ex||0)+1;return E.cpuExtra(q,i,r);});if(st.last.plays.some(x=>x.ex.length))R.exr=(R.exr||0)+1;R.rds++;R.turns+=n;
       for(const e of ev){if(e.t==='slip'){R.slip+=e.moves.length;if(e.moves.length)R.slipRounds++;}if(e.t==='event')inc(R.events,e.id,'use');}
       if(st.round===6){const t=Math.max(...st.players.map(p=>p.pos));const w=st.players.filter(p=>p.pos===t);midLead=w.length===1?w[0].i:-1;}
       if(st.phase==='end')break;
@@ -39,6 +39,7 @@ function rep(R,n){
   console.log(`席の勝率 ${R.seat.map(x=>pc(x,R.N)).join(' ')} / 滑落 1人1手番 ${pc(R.slip,R.turns)} だれかが滑落したターン ${pc(R.slipRounds,R.rds)} / 6ターン目の単独首位が勝つ ${pc(R.lead,R.N)}`);
   console.log('性格の勝率(均等なら'+(100/n).toFixed(0)+'%) '+Object.entries(R.per).map(([k,v])=>k+' '+pc(v.win,v.use)).join(' / '));
   console.log('カード 使用数/手番比/使った人の勝率 '+Object.keys(R.cards).sort().map(k=>`${k}:${R.cards[k].use}(${pc(R.cards[k].use,R.turns)},${pc(R.cards[k].win,R.cards[k].had)})`).join(' '));
+  console.log(`追加カード 起きたターン ${pc(R.exr||0,R.rds)} / 出した枚数 1試合 ${((R.ex||0)/R.N).toFixed(1)}`);
   console.log('イベント '+Object.entries(R.events).map(([k,v])=>k+':'+v.use).join(' '));
 }
 module.exports={run,rep};
