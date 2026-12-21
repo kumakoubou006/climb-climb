@@ -7,7 +7,7 @@ const SKILLS={
   2:{id:'haken',name:'ハーケン固定',tag:'守り',text:'このターン、ダイスで滑落しない。自分より下の全員のロープを −1。',icon:'haken'},
   3:{id:'sling',name:'スリングショット',tag:'追加ダイス',text:'ダイスを振り、出た目の半分(切り上げ)だけ登る。ロープ制限は受ける。',icon:'sling'},
   4:{id:'pull',name:'ザイル引き寄せ',tag:'妨害',text:'自分より上にいる全員を、1マスずつ引き下ろす。',icon:'pull'},
-  5:{id:'spurt',name:'ラストスパート',tag:'逆転',text:'一番上のプレイヤーと同じマスまで登る。ロープ制限は受ける。',icon:'spurt'}
+  5:{id:'spurt',name:'ラストスパート',tag:'逆転',text:'一番上のプレイヤーと同じマスまで登る。このときだけ、ロープ制限は +2。',icon:'spurt'}
 };
 const EVENTS={
   blizzard:{name:'ブリザード',tag:'次のターンまで',text:'次のターンの終わりまで、全員のロープ制限が −1(最小1)。',icon:'blizzard'},
@@ -118,7 +118,7 @@ function resolvePlays(pos,plays,ctx,ev){
     }else{
       const top=Math.max(...pos);
       if(top<=pos[p]){if(ev)ev.push({t:'fizzle',p,why:'top'});}
-      else{const r=climb(pos,p,top-pos[p],L,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,lim:L,spurt:true});pos[p]=r.to;}
+      else{const r=climb(pos,p,top-pos[p],L+2,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,lim:L+2,spurt:true});pos[p]=r.to;}
     }
   }
   return{order,safe,mods};

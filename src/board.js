@@ -19,10 +19,10 @@ function setRect(r){rect=r;if(!manual)refocus();}
 let last=null;function refocus(){if(last)last();}
 
 function setup(o){Object.assign(S,{goal:o.goal,mode:o.mode,n:o.pos.length,m:o.m,me:o.me,names:o.names,fog:false,preview:null,active:-1,title:false,marks:[]});ART.cliff(S.goal,S.mode);
-  S.tok=o.pos.map((p,i)=>({cell:p,x:0,y:0,climb:0,fall:0,busy:false,hidden:false}));S.mods=o.pos.map(()=>0);S.tok.forEach((t,i)=>{const q=slot(i);t.x=q.x;t.y=q.y;});ropes=[];parts=[];texts=[];manual=false;}
+  S.tok=o.pos.map((p,i)=>({cell:p,x:0,y:0,climb:0,fall:0,busy:false,hidden:false}));S.mods=o.pos.map(()=>0);S.plus=-1;S.tok.forEach((t,i)=>{const q=slot(i);t.x=q.x;t.y=q.y;});ropes=[];parts=[];texts=[];manual=false;}
 function slot(i,cell){const c=cell==null?S.tok[i].cell:cell,mates=S.tok.map((t,j)=>j).filter(j=>j===i||S.tok[j].cell===c),k=mates.indexOf(i),n=mates.length,off=[[0],[-15,15],[-22,0,22],[-27,-9,9,27]][n-1][k];return{x:cellX(c)+off,y:cellY(c)-2+(n>2&&k%2?3:0)};}
 /* その人が登るときのロープ制限。ロープの上側の人の値を、ロープの数字に使う */
-const limOf=i=>Math.max(1,S.m-((S.mods&&S.mods[i])||0));
+const limOf=i=>Math.max(1,S.m-((S.mods&&S.mods[i])||0))+(S.plus===i?2:0);
 function setPos(pos){pos.forEach((p,i)=>S.tok[i].cell=p);}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function tween(ms,fn){const t0=now();S.tw=S.tw||[];const w={t0,ms,fn};S.tw.push(w);return sleep(ms).then(()=>{if(!w.done){w.done=true;fn(1);}});}
