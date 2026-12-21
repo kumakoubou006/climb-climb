@@ -19,7 +19,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(-
 #logo{width:min(92vw,430px,68vh);margin-top:4vh;filter:drop-shadow(0 8px 0 rgba(20,26,56,.35))}#logo canvas{width:100%;display:block}
 #soundhint{margin:auto 0 12px;color:#fff;background:rgba(20,26,56,.72);padding:6px 14px;border-radius:99px;font-size:13px;transition:opacity .4s}#soundhint.off{opacity:0}
 #menu{width:min(100%,340px);display:grid;gap:12px}.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-#home footer{display:flex;gap:6px 16px;flex-wrap:wrap;justify-content:center;margin-top:14px;font-size:12px}#home footer a{color:#fff;text-underline-offset:3px;padding:4px 0}
+#home footer{display:flex;gap:6px 16px;flex-wrap:wrap;justify-content:center;margin-top:14px;font-size:12px;background:rgba(20,26,56,.72);border-radius:99px;padding:3px 16px}#home footer a{color:#fff;text-underline-offset:3px;padding:4px 0}
 /* 準備 */
 #setup{display:flex;justify-content:center;align-items:flex-end;background:rgba(14,20,52,.45)}
 #setupBox{background:var(--snow);border:3px solid var(--ink);border-radius:22px;width:min(100%,560px);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
