@@ -1,0 +1,10 @@
+/* ロープの数字が、制限の変化に合わせて変わること */
+const L=require('./lib.js');(async()=>{const srv=L.serve(8132),b=await L.pw.chromium.launch();let bad=0;const p=await(await b.newContext({viewport:{width:375,height:667}})).newPage();p.on('pageerror',e=>{bad++;console.log(e.message);});const ck=(t,v,x)=>{if(!v)bad++;console.log(v?'OK':'NG',t,x);};const lim=()=>p.evaluate(()=>[0,1,2,3].map(CC.Board.limOf).join());
+await p.goto('http://127.0.0.1:8132/');await p.waitForFunction(()=>document.body.dataset.ready==='1');await p.evaluate(()=>CC.Opt.tut=true);await p.click('#bStart');await p.click('#bGo');await p.waitForFunction(()=>CC.U.cur);
+await p.evaluate(()=>{const s=CC.host.st;[9,7,6,4].forEach((v,i)=>s.players[i].pos=v);['s2-0','c3-0','c4-0','c5-0'].forEach((c,i)=>{s.players.forEach(q=>q.hand=q.hand.filter(x=>x!==c));s.players[i].hand.unshift(c);});const pk=s.players.map(q=>({card:q.hand[0],dir:1}));for(let x=0;x<9999;x++){s.seed=x;s.edeck=s.edeck.filter(e=>e!=='blizzard').concat('blizzard');const c=JSON.parse(JSON.stringify(s));E.playRound(c,pk);if(c.last.die===6&&c.phase==='keep')break;}CC.host.sync();setTimeout(()=>{CC.host.picks=pk;CC.host.check();},400);});
+await p.waitForTimeout(300);ck('はじめは全員3',(await lim())==='3,3,3,3',await lim());
+await p.waitForFunction(()=>CC.Board.limOf(1)===2,null,{timeout:30000,polling:20});await p.waitForTimeout(420);await p.screenshot({path:'/tmp/s/li1.png'});ck('ハーケンより下の人だけ2',(await lim())==='3,2,2,2',await lim());
+await p.waitForFunction(()=>CC.Board.limOf(1)===3,null,{timeout:60000,polling:20});ck('ダイスの前に元どおり',(await lim())==='3,3,3,3',await lim());
+await p.waitForFunction(()=>CC.Board.limOf(0)===2,null,{timeout:60000,polling:20});await p.waitForTimeout(450);await p.screenshot({path:'/tmp/s/li2.png'});ck('ブリザードが出た瞬間に全員2',(await lim())==='2,2,2,2'&&await p.evaluate(()=>CC.U.v.phase==='resolve'),await lim());
+await p.evaluate(L.bot);await p.waitForFunction(()=>CC.U.v.round===3&&CC.U.inPlot||CC.screen==='result',null,{timeout:90000});const x=await p.evaluate(()=>[E.baseM(CC.U.v),CC.Board.limOf(0)]);ck('終わったら画面とルールの値が同じ',x[0]===x[1],x.join());
+await b.close();srv.close();process.exit(bad?1:0);})();

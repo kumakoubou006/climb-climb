@@ -19,8 +19,10 @@ function setRect(r){rect=r;if(!manual)refocus();}
 let last=null;function refocus(){if(last)last();}
 
 function setup(o){Object.assign(S,{goal:o.goal,mode:o.mode,n:o.pos.length,m:o.m,me:o.me,names:o.names,fog:false,preview:null,active:-1,title:false,marks:[]});ART.cliff(S.goal,S.mode);
-  S.tok=o.pos.map((p,i)=>({cell:p,x:0,y:0,climb:0,fall:0,busy:false,hidden:false}));S.eff=o.pos.map(()=>o.m);S.tok.forEach((t,i)=>{const q=slot(i);t.x=q.x;t.y=q.y;});ropes=[];parts=[];texts=[];manual=false;}
+  S.tok=o.pos.map((p,i)=>({cell:p,x:0,y:0,climb:0,fall:0,busy:false,hidden:false}));S.mods=o.pos.map(()=>0);S.tok.forEach((t,i)=>{const q=slot(i);t.x=q.x;t.y=q.y;});ropes=[];parts=[];texts=[];manual=false;}
 function slot(i,cell){const c=cell==null?S.tok[i].cell:cell,mates=S.tok.map((t,j)=>j).filter(j=>j===i||S.tok[j].cell===c),k=mates.indexOf(i),n=mates.length,off=[[0],[-15,15],[-22,0,22],[-27,-9,9,27]][n-1][k];return{x:cellX(c)+off,y:cellY(c)-2+(n>2&&k%2?3:0)};}
+/* その人が登るときのロープ制限。ロープの上側の人の値を、ロープの数字に使う */
+const limOf=i=>Math.max(1,S.m-((S.mods&&S.mods[i])||0));
 function setPos(pos){pos.forEach((p,i)=>S.tok[i].cell=p);}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function tween(ms,fn){const t0=now();S.tw=S.tw||[];const w={t0,ms,fn};S.tw.push(w);return sleep(ms).then(()=>{if(!w.done){w.done=true;fn(1);}});}
@@ -113,7 +115,7 @@ function drawRopes(dt){
   const vis=S.tok.map((_,i)=>i).filter(i=>!hiddenTok(i)).sort((a,b)=>S.tok[a].cell-S.tok[b].cell||S.tok[a].x-S.tok[b].x);const N=11;
   const want=[];for(let k=1;k<vis.length;k++)want.push([vis[k-1],vis[k]]);
   ropes=want.map(([a,b])=>{let r=ropes.find(q=>q.a===a&&q.b===b);if(!r){r={a,b,pluck:0,p:null};}return r;});
-  for(const r of ropes){const A=S.tok[r.a],B=S.tok[r.b],ax=A.x-5,ay=A.y-16,bx=B.x-5,by=B.y-16,d=Math.hypot(bx-ax,by-ay),gap=Math.abs(B.cell-A.cell),m=Math.max(1,S.m),taut=gap>=m;
+  for(const r of ropes){const A=S.tok[r.a],B=S.tok[r.b],ax=A.x-5,ay=A.y-16,bx=B.x-5,by=B.y-16,d=Math.hypot(bx-ax,by-ay),gap=Math.abs(B.cell-A.cell),m=limOf(r.b),taut=gap>=m;
     const L=(taut?d*1.004:d*(1+.5*(1-gap/m)))+ (gap?0:26),seg=L/(N-1);
     if(!r.p){r.p=[];for(let i=0;i<N;i++){const u=i/(N-1),x=ax+(bx-ax)*u,y=ay+(by-ay)*u;r.p.push([x,y,x,y]);}}
     const p=r.p,h=Math.min(dt,.03);
@@ -131,7 +133,7 @@ function tokens(){S.tok.map((T,i)=>i).sort((a,b)=>(a===S.active)-(b===S.active)|
 function labels(dt){g.textAlign='center';g.textBaseline='middle';
   const Z=cam.z;if(Z>.55)S.tok.forEach((T,i)=>{if(hiddenTok(i))return;const q=toScreen(T.x,T.y-58),f=Math.max(10,Math.min(13,11*Z)),crowd=S.tok.some((U,j)=>j!==i&&U.cell===T.cell);
       const t=crowd?ART.PC[i].m:(ART.PC[i].m+' '+S.names[i]);g.font='900 '+f+'px '+ART.FZ;const w=g.measureText(t).width+12;g.fillStyle=ART.PC[i].d;g.beginPath();g.roundRect(q.x-w/2,q.y-f*.8,w,f*1.6,f*.8);g.fill();g.fillStyle='#fff';g.fillText(t,q.x,q.y+.5);});
-  if(Z>.62)for(const r of ropes){const A=S.tok[r.a],B=S.tok[r.b];if(!A||!B||A.busy||B.busy)continue;const gap=Math.abs(B.cell-A.cell);if(!gap)continue;const m=Math.max(1,S.m),k=r.p[5],q=toScreen(k[0],k[1]),t=gap+'/'+m;g.font='11px '+ART.FD;const w=g.measureText(t).width+12;g.fillStyle=gap>=m?'#e5383b':'rgba(28,36,64,.85)';g.beginPath();g.roundRect(q.x-w/2,q.y-9,w,18,9);g.fill();g.fillStyle='#fff';g.fillText(t,q.x,q.y+.5);}
+  if(Z>.62)for(const r of ropes){const A=S.tok[r.a],B=S.tok[r.b];if(!A||!B||A.busy||B.busy)continue;const gap=Math.abs(B.cell-A.cell);if(!gap)continue;const m=limOf(r.b),k=r.p[5],q=toScreen(k[0],k[1]),t=gap+'/'+m;if(r.m!=null&&r.m!==m)r.pop=1;r.m=m;r.pop=Math.max(0,(r.pop||0)-dt*1.1);const pz=1+Math.sin(Math.min(1,r.pop)*Math.PI)*.9;g.font=11*pz+'px '+ART.FD;const w=g.measureText(t).width+12*pz;g.fillStyle=r.pop>0?'#2f8fb8':gap>=m?'#e5383b':'rgba(28,36,64,.85)';g.beginPath();g.roundRect(q.x-w/2,q.y-9*pz,w,18*pz,9*pz);g.fill();g.fillStyle='#fff';g.fillText(t,q.x,q.y+.5);}
   texts=texts.filter(t=>(t.a+=dt)<1.5);for(const t of texts){const q=toScreen(t.x,t.y),k=Math.min(1,t.a*5),s=Math.max(20,24*Math.min(1.3,Z));g.globalAlpha=t.a>1.1?(1.5-t.a)/.4:1;g.font=s*(1.5-.5*k)+'px '+ART.FD;g.lineJoin='round';g.lineWidth=6;g.strokeStyle='#161c36';g.strokeText(t.txt,q.x,q.y-out(Math.min(1,t.a))*30);g.fillStyle=t.c;g.fillText(t.txt,q.x,q.y-out(Math.min(1,t.a))*30);g.globalAlpha=1;}}
 function particles(dt){parts=parts.filter(p=>(p.a+=dt)<p.l);for(const p of parts){p.vy+=p.g*dt;if(p.sq){p.vx*=.985;p.vy=Math.min(p.vy,70);}p.x+=p.vx*dt;p.y+=p.vy*dt;g.globalAlpha=Math.min(1,(p.l-p.a)/p.l*1.6);g.fillStyle=p.c;if(p.sq){g.save();g.translate(p.x,p.y);g.rotate(p.a*6);g.fillRect(-p.s,-p.s/2,p.s*2,p.s);g.restore();}else{g.beginPath();g.arc(p.x,p.y,p.s,0,7);g.fill();}}g.globalAlpha=1;}
 let cl=null;
@@ -139,5 +141,5 @@ function cloudImg(){if(cl)return cl;cl=ART.mk(320,140);const q=cl.getContext('2d
 function cloudLayer(dt,a,al,sp){const im=cloudImg();g.globalAlpha=al*(S.mode==='B'?.8:1);clouds.forEach((c,i)=>{if((i%3===0)!==(sp>1))return;c.x+=c.v*dt*.02*sp*(S.mode==='B'?5:1);if(c.x>1.3)c.x=-.4;const w=320*c.s*(sp>1?1.7:1),y=((c.y+a*.7*sp)%1.2-.1)*vh;g.drawImage(im,c.x*vw-w/2,y,w,w*.44);});g.globalAlpha=1;}
 function snow(dt,k){g.fillStyle='rgba(255,255,255,.85)';const n=Math.round(flakes.length*Math.min(1,k)*(S.light?.3:1)),B=S.mode==='B',st=S.blizzard?1.8:1;for(let i=0;i<n;i++){const f=flakes[i];f.y+=f.v*dt*(B?.42:.16)*st;f.x+=dt*(B?.5*f.v*st:.03);if(f.y>1)f.y-=1;if(f.x>1)f.x-=1;const x=f.x*vw,y=f.y*vh;if(B){g.globalAlpha=.75;g.beginPath();g.ellipse(x,y,f.s*2.6,f.s*.8,.6,0,7);g.fill();}else{g.beginPath();g.arc(x,y,f.s,0,7);g.fill();}}g.globalAlpha=1;}
 function fog(){const im=cloudImg();g.fillStyle='rgba(222,228,238,.42)';g.fillRect(rect.x,rect.y,rect.w,rect.h);g.globalAlpha=.9;for(let i=0;i<8;i++){const w=rect.w*1.1,x=rect.x+((i*.37+S.t*.015*(i%2?1:-1))%1.4+1.4)%1.4*rect.w-w*.6,y=rect.y+rect.h*(i/8)-30;g.drawImage(im,x,y,w,w*.44);}g.globalAlpha=1;}
-return{S,init,resize,setRect,setup,setPos,hop,fall,swap,dust,sparks,twang,float,confetti,focusCell,focusP,focusMany,focusSpan,all,isAll,tokScreen,toScreen,sleep,refocus,set onTap(f){onTap=f;},get manual(){return manual;},set manual(v){manual=v;}};
+return{S,limOf,init,resize,setRect,setup,setPos,hop,fall,swap,dust,sparks,twang,float,confetti,focusCell,focusP,focusMany,focusSpan,all,isAll,tokScreen,toScreen,sleep,refocus,set onTap(f){onTap=f;},get manual(){return manual;},set manual(v){manual=v;}};
 })();
