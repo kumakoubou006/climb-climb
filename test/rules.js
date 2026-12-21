@@ -8,9 +8,10 @@ A.deepEqual(res([5,3,1],[[2,'s1',1]]).p,[5,1,3]);A.deepEqual(res([5,3,1],[[1,'s1
 A.deepEqual(res([2,1],[[0,'s3']],{roll:3}).p,[4,1]);A.deepEqual(res([2,1],[[0,'s3']],{roll:6}).p,[4,1]);
 A.deepEqual(res([5,3,1],[[2,'s4']]).p,[4,2,1]);A.deepEqual(res([10,6,0],[[2,'s5']]).p,[10,6,10]);A.deepEqual(res([13,6,0],[[2,'s5']]).p,[13,6,11]);// +2でも届かない分は切り捨て
 const mk=(pos,cards,mode='A',die,ev,fx)=>{for(let s=0;s<9999;s++){const st=E.newGame({mode,goal:22},pos.map(()=>({name:'x'})),s);st.players.forEach((p,i)=>{p.pos=pos[i];p.hand[0]=cards[i]+'-0';});Object.assign(st.fx,fx||{});if(ev)st.edeck.push(ev);const e=E.playRound(st,cards.map(c=>({card:c+'-0',dir:1})));if(st.last.die===die)return{st,e,pos:st.players.map(p=>p.pos)};}};
-A.deepEqual(mk([10,8],['c2','c3'],'A',2).pos,[8,11]);// 滑落先は判定直前の最下位(11)-3
-{const r=mk([10,8],['c2','c2'],'A',2);A.equal(r.pos[0],r.pos[1]);}// 全員滑落は同じマスへ
-A.deepEqual(mk([10,8],['s2','c4'],'A',2).pos[0],10);A.equal(mk([1,0],['c1','c4'],'A',1).pos[0],0);
+A.deepEqual(mk([10,8],['c2','c3'],'A',2).pos,[8,11]);// 本人を除く最下位(11)-3
+{const r=mk([10,8],['c2','c2'],'A',2),x=r.e.find(q=>q.t==='slip').moves;A.deepEqual(x.map(q=>q.p),[1,0]);A.deepEqual(r.pos,[6,9]);}// 8→10,10→12。下の人が先: 12-3=9、次は9-3=6
+{A.equal(E.slipTo([5,8,10],0,3),5);A.equal(E.slipTo([5,8,10],1,3),2);A.equal(E.slipTo([12,4,9],0,3),1);A.equal(E.slipTo([4,10],0,3),4);A.equal(E.slipTo([4,1],0,3),0);}
+A.deepEqual(mk([10,8],['s2','c4'],'A',2).pos[0],10);A.equal(mk([1,0],['c1','c4'],'A',1).pos[0],1);
 A.equal(mk([10,8],['c2','c3'],'A',2,null,{clear:1}).pos[0],11);
 {const r=mk([21,20],['c1','c3'],'A',1);A.equal(r.st.phase==='end'&&r.st.ranking[0],1);}// 山頂に着いても滑落したら失敗
 {const r=mk([20,20],['c2','c3'],'A',5);A.equal(r.st.phase,'end');A.equal(r.st.ranking[0],1);A.deepEqual(r.pos,[22,23]);}// 高い方が上

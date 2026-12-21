@@ -83,6 +83,7 @@ function neighbor(pos,i,dir){
     if(dir>0?pos[j]>pos[i]:pos[j]<pos[i])if(best<0||(dir>0?pos[j]<pos[best]:pos[j]>pos[best]))best=j;}
   return best;
 }
+function slipTo(pos,i,m){let b=99;for(let j=0;j<pos.length;j++)if(j!==i&&pos[j]<b)b=pos[j];return Math.min(pos[i],Math.max(0,b-m));}
 /* 解決フェイズ。pos を書き換え、できごとを ev に積む */
 function resolvePlays(pos,plays,ctx,ev){
   const {roll,lim,max}=ctx,mods=pos.map(()=>0),safe=pos.map(()=>false),order=[];
@@ -131,9 +132,9 @@ function playRound(st,picks){
   ev.push({t:'die',v:die,kind:isEv?'event':clear?'clear':'slip'});
   if(!isEv&&!clear){
     const hit=plays.filter(x=>num(x.card)===die),guard=hit.filter(x=>safe[x.p]).map(x=>x.p),fall=hit.filter(x=>!safe[x.p]);
-    const base=Math.max(0,Math.min(...pos)-baseM(st));
-    const moves=fall.map(x=>({p:x.p,from:pos[x.p],to:base}));
-    for(const f of moves){pos[f.p]=f.to;P[f.p].slips++;}
+    // 下にいる人から1人ずつ。本人を除く最下位 − ロープ制限 まで落ちる(先に落ちた人も基準に入る。今より上には行かない)
+    fall.sort((x,y)=>pos[x.p]-pos[y.p]||x.p-y.p);const moves=[];
+    for(const x of fall){const to=slipTo(pos,x.p,baseM(st));moves.push({p:x.p,from:pos[x.p],to});pos[x.p]=to;P[x.p].slips++;}
     ev.push({t:'slip',v:die,moves,guard});
   }
   if(isEv){
@@ -184,9 +185,9 @@ function scoreCards(st,i,samples,rand){
       const pos=pos0.slice();
       resolvePlays(pos,others.concat({p:i,card:o.card,dir:o.dir}),{roll,lim,max},null);
       o.gain+=pos[i]-pos0[i];
-      let t=0,b=99;for(let j=0;j<n;j++)if(j!==i){if(pos[j]>t)t=pos[j];if(pos[j]<b)b=pos[j];}
+      let t=0;for(let j=0;j<n;j++)if(j!==i&&pos[j]>t)t=pos[j];
       o.end+=pos[i]-t;if(pos[i]>=goal&&pos[i]>=t)o.win++;else if(t>=goal)o.lose++;
-      o.loss+=pos[i]-Math.max(0,Math.min(b,pos[i])-lim);
+      o.loss+=pos[i]-slipTo(pos,i,lim);
     }
   }
   for(const o of opts)for(const f of['gain','win','lose','end','loss'])o[f]/=samples;
@@ -233,6 +234,6 @@ function cpuKeep(st,i,rand){
 }
 function rollPersona(r){return r<0.40?'careful':r<0.75?'gambler':'trick';}
 
-const E={OVER,SKILLS,EVENTS,PERSONAS,DECK,DEFAULTS,LIMITS,num,isSkill,cardName,allCards,allEvents,slipFaces,eventFaces,newGame,playRound,finishRound,startRound,active,baseM,ropeOf,reach,climb,belowOf,neighbor,resolvePlays,scoreCards,cpuPick,cpuKeep,rollPersona,shuffle,rnd};
+const E={OVER,SKILLS,EVENTS,PERSONAS,DECK,DEFAULTS,LIMITS,num,isSkill,cardName,allCards,allEvents,slipFaces,eventFaces,newGame,playRound,finishRound,startRound,active,baseM,ropeOf,reach,climb,belowOf,neighbor,slipTo,resolvePlays,scoreCards,cpuPick,cpuKeep,rollPersona,shuffle,rnd};
 if(typeof module!=='undefined'&&module.exports)module.exports=E;else root.E=E;
 })(typeof window!=='undefined'?window:globalThis);
