@@ -1,8 +1,11 @@
 /* ルールの確認 */
-const E=require('../src/engine.js'),A=require('assert');const res=(pos,plays,o={})=>{const p=pos.slice(),r=E.resolvePlays(p,plays.map(([i,c,d])=>({p:i,card:c+'-0',dir:d||1})),{roll:()=>o.roll||6,lim:o.m||3,max:33},null);return{p,...r};};
+const E=require('../src/engine.js'),A=require('assert');const res=(pos,plays,o={})=>{const p=pos.slice(),r=E.resolvePlays(p,plays.map(([i,c,d])=>({p:i,card:c+'-0',dir:d||1})),{roll:()=>o.roll||6,lim:o.m||3,max:33,m0:3},null);return{p,...r};};
 A.deepEqual(res([0,0,0],[[0,'c5'],[1,'c1'],[2,'c1']]).p,[4,1,1]);// 1つ下(1マス)+3で止まる
 A.deepEqual(res([5,0],[[0,'c2'],[1,'c5']]).order,[0,1]);A.deepEqual(res([5,0],[[0,'c3'],[1,'c3']]).order,[1,0]);// 同数字は下の人から
 A.deepEqual(res([5,0],[[0,'c3'],[1,'c5']]).p,[5,5]);// 差が開いていると進めない
+// 滑落で下との差が制限を超えた人は、上の人のマスまでは登れる。そこから先は上の人が基準
+A.deepEqual(res([5,0,7],[[0,'c1']]).p,[6,0,7]);A.deepEqual(res([5,0,7],[[0,'c5']]).p,[10,0,7]);A.deepEqual(res([5,0,8],[[0,'c2']]).p,[7,0,8]);
+A.deepEqual(res([5,0],[[0,'c2']]).p,[5,0]);A.deepEqual(res([3,0,8],[[0,'c5']]).p,[3,0,8]);A.deepEqual(res([3,0,5],[[0,'c2']],{m:2}).p,[3,0,5]);// 上に人がいない・差が制限内・ブリザードだけのときは今までどおり
 A.deepEqual(res([5,3,1],[[2,'s1',1]]).p,[5,1,3]);A.deepEqual(res([5,3,1],[[1,'s1',-1]]).p,[5,1,3]);
 {const r=res([5,3,1],[[1,'s2'],[2,'c5'],[0,'c5']]);A.equal(r.safe[1],true);A.deepEqual(r.mods,[0,0,1]);A.deepEqual(r.p,[9,3,6]);A.equal(res([9,3,1],[[1,'s2'],[2,'c5']]).p[2],5);}// 固定した人より下はロープ2
 A.deepEqual(res([2,1],[[0,'s3']],{roll:3}).p,[4,1]);A.deepEqual(res([2,1],[[0,'s3']],{roll:6}).p,[4,1]);
