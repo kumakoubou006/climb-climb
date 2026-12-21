@@ -64,17 +64,17 @@ const active=(st,k)=>st.fx[k]>=st.round&&st.fx[k]>0;
 const baseM=st=>Math.max(1,st.cfg.m-(active(st,'blizzard')?1:0));
 const ropeOf=(st,i,mods)=>Math.max(1,baseM(st)-((mods&&mods[i])||0));
 function belowOf(pos,i,at){let b=-1;for(let j=0;j<pos.length;j++)if(j!==i&&pos[j]<=at&&pos[j]>b)b=pos[j];return b;}
-/* 1マスずつ登る。1つ下のプレイヤーとの差がロープの制限以上なら、次の1マスには進めない。
-   上に人がいても例外はない。下にだれもいない人は止まらない */
+/* ロープ: 自分より0マス以上下にいる人のうち、最も近い人につく。だれについているかは1マス進むたびに決め直す。
+   その人との差が制限以上なら、次の1マスには進めない。だれもいなければ止まらない */
 function climb(pos,i,steps,lim,max){
-  let p=pos[i],capped=false,by=-1;
-  for(let k=0;k<steps;k++){
-    if(p+1>max)break;
-    const b=belowOf(pos,i,p-1); // 同じマスの人は基準にしない
+  let p=pos[i],capped=false,by=-1,tied=-1;
+  for(let k=0;k<steps&&p<max;k++){
+    const b=belowOf(pos,i,p); // 同じマス(0マス下)の人も含む
     if(b>=0&&p-b>=lim){capped=true;by=pos.findIndex((v,j)=>j!==i&&v===b);break;}
+    if(b===p){const u=belowOf(pos,i,p-1);if(u>=0&&p-u>=lim)tied=pos.findIndex((v,j)=>j!==i&&v===p);} // 同じマスの人のおかげで進めた(表示用)
     p++;
   }
-  return{to:p,capped,by};
+  return{to:p,capped,by,tied};
 }
 /* 今の位置から、ロープで行ける一番上のマス(steps上限つき) */
 function reach(st,i,steps){return climb(st.players.map(p=>p.pos),i,steps,ropeOf(st,i),st.cfg.goal+OVER);}
@@ -99,7 +99,7 @@ function resolvePlays(pos,plays,ctx,ev){
     const L=Math.max(1,lim-mods[p]);
     if(ev)ev.push({t:'turn',p,card});
     if(!isSkill(card)){
-      const r=climb(pos,p,n,L,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:n,capped:r.capped,by:r.by,lim:L});pos[p]=r.to;
+      const r=climb(pos,p,n,L,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:n,capped:r.capped,by:r.by,tied:r.tied,lim:L});pos[p]=r.to;
     }else if(n===1){
       const j=neighbor(pos,p,dir<0?-1:1);
       if(j<0){if(ev)ev.push({t:'fizzle',p,why:'none'});}
@@ -109,7 +109,7 @@ function resolvePlays(pos,plays,ctx,ev){
       if(ev)ev.push({t:'haken',p,hit});
     }else if(n===3){
       const d=roll(),s=Math.ceil(d/2),r=climb(pos,p,s,L,max);
-      if(ev)ev.push({t:'sling',p,roll:d,steps:s},{t:'move',p,from:pos[p],to:r.to,want:s,capped:r.capped,by:r.by,lim:L});pos[p]=r.to;
+      if(ev)ev.push({t:'sling',p,roll:d,steps:s},{t:'move',p,from:pos[p],to:r.to,want:s,capped:r.capped,by:r.by,tied:r.tied,lim:L});pos[p]=r.to;
     }else if(n===4){
       const mv=[];for(let j=0;j<pos.length;j++)if(pos[j]>pos[p])mv.push({p:j,from:pos[j],to:pos[j]-1});
       for(const x of mv)pos[x.p]=x.to;
@@ -117,7 +117,7 @@ function resolvePlays(pos,plays,ctx,ev){
     }else{
       const top=Math.max(...pos);
       if(top<=pos[p]){if(ev)ev.push({t:'fizzle',p,why:'top'});}
-      else{const r=climb(pos,p,top-pos[p],L+2,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,lim:L+2,spurt:true});pos[p]=r.to;}
+      else{const r=climb(pos,p,top-pos[p],L+2,max);if(ev)ev.push({t:'move',p,from:pos[p],to:r.to,want:top-pos[p],capped:r.capped,by:r.by,tied:r.tied,lim:L+2,spurt:true});pos[p]=r.to;}
     }
   }
   return{order,safe,mods};
