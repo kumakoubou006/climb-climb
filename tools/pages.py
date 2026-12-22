@@ -1,6 +1,6 @@
 """terms.html と privacy.html を作る"""
 import pathlib;R=pathlib.Path(__file__).resolve().parent.parent
-D='2026年12月21日'
+D='2026年12月21日(12月22日 改定)'
 def page(t,body):
     return f'''<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{t} | クライムクライム</title><meta name="theme-color" content="#1c2440">
@@ -23,7 +23,7 @@ terms=f'''<p class="lead">クライムクライム(以下「本ゲーム」)は�
 <h2>お問い合わせ</h2><p>{ISS}へお願いします。</p>'''
 priv=f'''<p class="lead">アカウント登録・アクセス解析・広告はありません。運営者が利用者の個人情報を集めることもありません。ただし、オンライン対戦では、IPアドレスが対戦相手と中継サーバーに伝わります。</p>
 <h2>1. 運営者が集める情報</h2><p>ありません。Cookie による追跡も使っていません。</p>
-<h2>2. 端末に保存するもの</h2><p>次のものは、あなたのブラウザの中にだけ保存します。ブラウザの設定から消せます。</p><ul><li>localStorage:音量・ミュート・CPU早送り・軽い表示の設定、前回のルールの数値、入力した名前、チュートリアルを見たかどうか</li><li>sessionStorage:オンライン対戦で席に戻るための、ランダムな文字列(タブを閉じると消えます)</li></ul>
+<h2>2. 端末に保存するもの</h2><p>次のものは、あなたのブラウザの中にだけ保存します。ブラウザの設定から消せます。</p><ul><li>localStorage:音量・ミュート・CPU早送り・軽い表示の設定、前回のルールの数値とCPUの強さ、入力した名前、チュートリアルを見たかどうか</li><li>localStorage と sessionStorage:オンライン対戦で同じ席に戻るための、部屋ごとのランダムな文字列。あなたを特定する情報は含みません。localStorage の分は24時間たつと、次に開いたときに消します</li></ul>
 <h2>3. オンライン対戦で伝わるもの</h2><ul><li>対戦相手:IPアドレス、プレイヤー名、出したカードなどの操作内容、チャット</li><li>中継サーバー(だれでも使える公開の Nostr リレー):IPアドレス、接続のための暗号化した情報、部屋を見分けるための値</li><li>STUN サーバー(Google・Cloudflare):IPアドレス</li></ul><p>中継サーバーと STUN サーバーは第三者が運営していて、運営者は管理していません。IPアドレスを知られたくない場合は、「ゲームを始める」から1台で遊んでください。この場合、対戦中に外部への通信はありません。</p><p>チャットは運営者には届かず、保存もされません。</p>
 <h2>4. ページの配信</h2><p>本ゲームは GitHub Pages で配信しています。GitHub が、アクセスの記録(IPアドレスなど)を取ることがあります。くわしくは <a href="https://docs.github.com/ja/site-policy/privacy-policies/github-general-privacy-statement">GitHub のプライバシーステートメント</a>をご覧ください。</p>
 <h2>5. 名前と共有</h2><p>プレイヤー名は対戦相手の画面に出ます。本名や連絡先は入れないでください。</p><p>結果を共有するとき、オンラインの相手の名前は、初期設定で「プレイヤーA」のように伏せます。共有する人が「画像に相手の名前を表示する」にチェックを入れたときだけ、名前が入ります。表示するときは、相手の了承をとってください。</p>

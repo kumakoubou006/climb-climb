@@ -10,7 +10,7 @@ class Host{
   after(ms,f){const t=setTimeout(()=>{if(!this.dead)f();},ms);this.timers.push(t);return t;}
   stop(){this.dead=true;this.timers.forEach(clearTimeout);}
   pub(){const s=this.st;return{ver:this.ver,cfg:s.cfg,round:s.round,phase:s.phase,fx:Object.assign({},s.fx),fc:s.fc,deckN:s.deck.length,discard:s.discard.slice(),edeckN:s.edeck.length,ediscard:s.ediscard.slice(),ranking:s.ranking,plays:s.phase==='tie'?s.plays:null,need:s.phase==='tie'?s.need:null,
-    players:s.players.map((p,i)=>({name:p.name,type:p.type,persona:p.persona,away:!!p.away,h:p.h,peer:p.peer,pos:p.pos,n:p.hand.length,slips:p.slips,best:p.best,set:!!this.box()[i]||!this.wants(i)}))};}
+    players:s.players.map((p,i)=>({name:p.name,type:p.type,persona:p.persona,away:!!p.away,h:p.h,peer:p.peer,pos:p.pos,n:p.hand.length,slips:p.slips,best:p.best,climbed:p.climbed||0,skills:p.skills||0,capped:p.capped||0,falls:p.falls||0,set:!!this.box()[i]||!this.wants(i)}))};}
   hands(){return this.st.players.map(p=>p.hand.slice());}
   send(k,x){this.ver++;this.emit(Object.assign({k,v:this.pub()},x||{}),this.hands());}
   start(){this.send('start');}
@@ -39,10 +39,10 @@ class Host{
       if(s.phase==='tie')this.send('tie',{});else{const ev=E.resolveRound(s);this.send('round',{ev});}});}
   away(i,v){const p=this.st.players[i];if(!p||p.away===v)return;p.away=v;if(v){p.persona=p.persona||'trick';this.after(1200,()=>{if(p.away&&this.st.phase!=='end')this.auto(i);});}}
   /* ホスト交代: 公開情報と、残った人の手札から組み直す。見えない札は混ぜ直す */
-  static rebuild(v,hands){const used=new Set(v.discard.concat((v.plays||[]).flatMap(x=>[x.card,...x.ex]))),st={cfg:v.cfg,D:null,round:v.round,phase:v.phase,seed:crypto.getRandomValues(new Int32Array(1))[0],fx:Object.assign({},v.fx),fc:v.fc||null,discard:v.discard.slice(),ediscard:v.ediscard.slice(),ranking:v.ranking,plays:v.plays||null,need:v.need||null,players:[]};
+  static rebuild(v,hands){const used=new Set(v.discard.concat((v.plays||[]).flatMap(x=>[x.card,...x.ex]))),st={cfg:v.cfg,D:null,round:v.round,phase:v.phase,seed:crypto.getRandomValues(new Int32Array(1))[0],fx:Object.assign({},v.fx),fc:v.fc||null,fogSeen:v.players.map(p=>p.pos),discard:v.discard.slice(),ediscard:v.ediscard.slice(),ranking:v.ranking,plays:v.plays||null,need:v.need||null,players:[]};
     const H=v.players.map((p,i)=>(hands[i]||[]).filter(c=>typeof c==='string'&&!used.has(c)&&(used.add(c),true)).slice(0,p.n));
     const all=E.allCards(v.cfg.mode);const pool=E.shuffle(st,all.filter(c=>!used.has(c)));
-    v.players.forEach((p,i)=>{while(H[i].length<p.n&&pool.length)H[i].push(pool.pop());st.players.push({i,name:p.name,type:p.type,persona:p.persona,away:p.away,h:p.h,peer:p.peer,pos:p.pos,slips:p.slips,best:p.best,hand:H[i]});});
+    v.players.forEach((p,i)=>{while(H[i].length<p.n&&pool.length)H[i].push(pool.pop());st.players.push({i,name:p.name,type:p.type,persona:p.persona,away:p.away,h:p.h,peer:p.peer,pos:p.pos,slips:p.slips,best:p.best,climbed:p.climbed||0,skills:p.skills||0,capped:p.capped||0,falls:p.falls||0,hand:H[i]});});
     st.deck=pool;const ed=E.allEvents();for(const x of v.ediscard){const k=ed.indexOf(x);if(k>=0)ed.splice(k,1);}st.edeck=E.shuffle(st,ed);return st;}
 }
 if(typeof module!=='undefined')module.exports=Host;

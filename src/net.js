@@ -3,14 +3,19 @@ const Net=(()=>{
 const APP='climb-climb-kumakoubou-v1',local=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 let room=null,act=null,code='',me='',cid='',hash='',hostPeer='',term=0,isHost=false,alive=new Set(),byPeer=new Map(),dead=new Set(),miss=0,tick=0,H={},electT=0,collect=null,joined=false,phase='';
 const ss={get(k){try{return sessionStorage.getItem(k);}catch(e){return null;}},set(k,v){try{sessionStorage.setItem(k,v);}catch(e){}}};
+/* 部屋ごとの識別子を端末に24時間だけ覚える。別のタブで開き直しても、同じ席に戻れる */
+const DAY=864e5,ls={all(){try{const o=JSON.parse(localStorage.getItem('cc_rooms')||'{}'),n=Date.now();for(const k in o)if(!o[k]||n-o[k].t>DAY)delete o[k];return o;}catch(e){return{};}},get(c){const r=this.all()[c];return r&&r.cid;},set(c,cid){try{const o=this.all();o[c]={cid,t:Date.now()};localStorage.setItem('cc_rooms',JSON.stringify(o));}catch(e){}}};
+const rid=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].slice(0,12).map(x=>x.toString(16).padStart(2,'0')).join('');}
-async function ident(){if(cid)return;cid=ss.get('cc_cid')||'';if(!cid){cid=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');ss.set('cc_cid',cid);}hash=await sha(cid);}
+async function ident(c,fresh){if(!c){if(!cid){cid=ss.get('cc_cid')||rid();ss.set('cc_cid',cid);hash=await sha(cid);}return;}
+  cid=fresh?rid():(ss.get('cc_cid:'+c)||ls.get(c)||rid());ss.set('cc_cid:'+c,cid);ls.set(c,cid);hash=await sha(cid);}
+const known=c=>!!(ss.get('cc_cid:'+c)||ls.get(c));
 const relay=()=>{const r=local&&new URLSearchParams(location.search).get('relay');return r?{urls:[r]}:{redundancy:6};};
 const cfg=()=>Object.assign({appId:APP,identity:'none',relayConfig:relay()},local?{rtcConfig:{iceServers:[]}}:{});
 const preview=()=>/(^|\.)claude(usercontent)?\.(ai|com|site)$/.test(location.hostname)||location.protocol==='about:'||location.protocol==='blob:'||!('RTCPeerConnection'in window)||!(window.crypto&&crypto.subtle);
 function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return[...crypto.getRandomValues(new Uint8Array(6))].map(x=>A[x%32]).join('');}
 const send=(m,to)=>{if(act)act.send(m,to?{target:to}:undefined).catch(()=>{});};
-async function open(c,asHost,h){await close();await ident();code=c;H=h;isHost=asHost;term=asHost?1:0;hostPeer='';alive=new Set();byPeer=new Map();dead=new Set();miss=0;joined=asHost;phase='';
+async function open(c,asHost,h){await close();await ident(c);code=c;H=h;isHost=asHost;term=asHost?1:0;hostPeer='';alive=new Set();byPeer=new Map();dead=new Set();miss=0;joined=asHost;phase='';
   room=Trystero.joinRoom(cfg(),'r-'+c);const R=room;act=room.makeAction('m');act.onMessage((d,x)=>{if(R===room)recv(d,x.peerId);});
   room.onPeerJoin(x=>{if(R!==room)return;alive.add(x.peerId);if(isHost)send({k:'iam',term},x.peerId);});
   room.onPeerLeave(x=>{if(R!==room)return;gone(x.peerId);});
@@ -37,12 +42,14 @@ async function recv(d,from){if(!d||typeof d!=='object'||typeof d.k!=='string')re
   if(d.k==='bye'){gone(from);return;}
   if(d.k==='chat'){H.chat(d,from);return;}
   if(isHost){
-    if(d.k==='hello'){if(typeof d.cid!=='string'||d.cid.length>64)return;const h=await sha(d.cid);byPeer.set(from,h);
+    if(d.k==='hello'){if(typeof d.cid!=='string'||d.cid.length>64)return;const h=await sha(d.cid);
+      /* 同じ端末の別のタブが、同じ識別子でまだつながっているとき */
+      if(!collect&&H.inUse(h,from)){send({k:'no',why:'dup'},from);return;}byPeer.set(from,h);
       if(collect){collect.hands[h]={hand:d.snap&&d.snap.hand,peer:from};if(d.snap&&d.snap.v&&d.snap.v.ver>((collect.best&&collect.best.v&&collect.best.v.ver)||0))collect.best=d.snap;return;}
       H.hello(h,String(d.name||'').slice(0,10),from);return;}
     const h=byPeer.get(from);if(h)H.input(h,d);return;}
   if(from!==hostPeer)return;
-  if(d.k==='no'){H.fail(d.why);return;}
+  if(d.k==='no'){if(d.why==='dup'){await ident(code,true);send({k:'hello',cid,name:H.name()},from);return;}H.fail(d.why);return;}
   joined=true;H.fromHost(d);}
 
 /* ---- ランダムマッチ ---- */
@@ -57,5 +64,5 @@ async function match(cb){await close();await stopMatch();await ident();const r=T
       Promise.all(mem.map(t=>a.send({k:'go',code:c},{target:t}).catch(()=>{}))).then(()=>setTimeout(()=>{stopMatch();cb.go(c,true,mem.length+1);},400));}
     if(!L.wait.size&&Date.now()-L.since>12000&&!relayOpen())cb.blocked();},2000);}
 async function stopMatch(){if(!lob)return;const L=lob;lob=null;L.done=true;clearInterval(L.iv);try{await Promise.race([L.r.leave(),new Promise(f=>setTimeout(f,1500))]);}catch(e){}}
-return{open,close,send,match,stopMatch,newCode,preview,ident,get code(){return code;},get isHost(){return isHost;},get me(){return me;},get hash(){return hash;},get host(){return hostPeer;},get on(){return!!room;},relayOpen};
+return{known,alive:p=>alive.has(p),open,close,send,match,stopMatch,newCode,preview,ident,get code(){return code;},get isHost(){return isHost;},get me(){return me;},get hash(){return hash;},get host(){return hostPeer;},get on(){return!!room;},relayOpen};
 })();

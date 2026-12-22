@@ -14,10 +14,10 @@ function run(N,n,mode,D,cfg,opt){
   for(let g=0;g<N;g++){
     const r=rng(g*7919+13);
     const pl=[...Array(n)].map((_,i)=>({name:'P'+i,persona:opt.force&&opt.force[i%opt.force.length]||(opt.vs&&i===g%n?opt.vs:E.rollPersona(r()))}));
-    const st=E.newGame(Object.assign({mode},cfg),pl,g*104729+7,D);
+    const st=E.newGame(Object.assign({mode},cfg),pl,g*104729+7,D);if(opt.lv)st.cfg.cpu=opt.lv;if(opt.one)st.players[g%n].lv=opt.one;
     const used=pl.map(()=>({})),evs=new Set();let midLead=-1;
     while(st.phase!=='end'&&st.round<200){
-      const picks=st.players.map((p,i)=>fixed[p.persona]?fixed[p.persona](st,i,r):E.cpuPick(st,i,r,opt.samples||10));
+      const picks=st.players.map((p,i)=>fixed[p.persona]?fixed[p.persona](st,i,r):E.cpuPick(st,i,r,opt.samples||(opt.lv||opt.one?undefined:10)));
       picks.forEach((k,i)=>{const c=k.card.slice(0,2);used[i][c]=(used[i][c]||0)+1;});
       const ev=E.playRound(st,picks,(q,i)=>{R.ex=(R.ex||0)+1;return E.cpuExtra(q,i,r);});if(st.last.plays.some(x=>x.ex.length))R.exr=(R.exr||0)+1;R.rds++;R.turns+=n;
       for(const e of ev){if(e.t==='slip'){R.slip+=e.moves.length;if(e.moves.length)R.slipRounds++;}if(e.t==='event')inc(R.events,e.id,'use');}

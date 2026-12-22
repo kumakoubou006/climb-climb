@@ -5,8 +5,8 @@ const OVER=5; // 山頂を越えて置けるマス数(同時到達の順位判�
 const SKILLS={
   1:{id:'swap',name:'クイックスワップ',tag:'位置交換',text:'すぐ上かすぐ下の1人と、位置を入れ替える。',icon:'swap'},
   2:{id:'haken',name:'ハーケン固定',tag:'守り',text:'このターン、ダイスで滑落しない。自分より下の全員のロープを −1。',icon:'haken'},
-  3:{id:'sling',name:'スリングショット',tag:'追加ダイス',text:'ダイスを振り、出た目の半分(切り上げ)だけ登る。ロープ制限は受ける。',icon:'sling'},
-  4:{id:'pull',name:'ザイル引き寄せ',tag:'妨害',text:'自分より上にいる全員を、1マスずつ引き下ろす。',icon:'pull'},
+  3:{id:'sling',name:'スリングショット',tag:'追加ダイス',text:'ダイスを振り、出た目の数だけ登る。ロープ制限は受ける。',icon:'sling'},
+  4:{id:'pull',name:'ザイル引き寄せ',tag:'妨害',text:'一番上にいる人(同じマスなら全員)を、2マス引き下ろす。自分が一番上なら効果なし。',icon:'pull'},
   5:{id:'spurt',name:'ラストスパート',tag:'逆転',text:'一番上のプレイヤーと同じマスまで登る。このときだけ、ロープ制限は +2。',icon:'spurt'}
 };
 const EVENTS={
@@ -15,7 +15,7 @@ const EVENTS={
   rock:{name:'落石注意',tag:'すぐに',text:'一番上にいる全員が、2マス落ちる。',icon:'rock'},
   belay:{name:'ビレイヤーの援護',tag:'すぐに',text:'一番下にいる全員が、2マス登る。ロープ制限は受ける。',icon:'belay'},
   forecast:{name:'落石予報',tag:'次のターン',text:'次のターン、先にダイスを2個振る。本番の出目は、そのどちらかになる。',icon:'forecast'},
-  fog:{name:'霧の発生',tag:'次のターン',text:'次のターン、全員がカードを出すまで、ほかの人の位置が見えない。',icon:'fog'}
+  fog:{name:'霧の発生',tag:'2ターン',text:'次のターンから2ターンのあいだ、自分から2マスより離れた人の位置が見えない。2ターン目の終わりに晴れる。',icon:'fog'}
 };
 const PERSONAS={
   careful:{name:'慎重派',rate:40},
@@ -23,8 +23,11 @@ const PERSONAS={
   trick:{name:'妨害・逆転派',rate:25}
 };
 /* 山札の枚数。シミュレーションで決めた値 */
-const DECK={climb:{1:4,2:4,3:4,4:3,5:3},skill:{1:3,2:3,3:3,4:3,5:2},event:{blizzard:2,clear:2,rock:2,belay:2,forecast:2,fog:2}};
-const DEFAULTS={mode:'A',goal:28,m:3,s:4,l:1};
+const DECK={climb:{1:4,2:4,3:4,4:3,5:3},skill:{1:3,2:3,3:3,4:3,5:2},event:{blizzard:2,clear:2,rock:2,belay:2,forecast:4,fog:2}};
+const DEFAULTS={mode:'A',goal:28,m:3,s:4,l:1,cpu:'normal'};
+const GOAL={A:28,B:30}; // モードごとの山頂の初期値
+const FOGN=2,SIGHT=2; // 霧の続くターン数、霧の中で見えるマス数
+const CPU={easy:{name:'やさしい',samples:4,noise:3,rand:.4},normal:{name:'ふつう',samples:16,noise:.5,rand:0},hard:{name:'つよい',samples:40,noise:.12,rand:0,smart:1}};
 const LIMITS={goal:[15,30],m:[2,5],s:[3,5],l:[0,2],players:[2,4]};
 
 function rnd(st){ // mulberry32
@@ -45,8 +48,9 @@ const slipFaces=mode=>mode==='B'?[2,3,4,5]:[1,2,3,4,5];
 const eventFaces=mode=>mode==='B'?[1,6]:[6];
 
 function newGame(cfg,players,seed,D){
+  cfg=Object.assign({},cfg);if(cfg.goal==null)cfg.goal=GOAL[cfg.mode==='B'?'B':'A'];
   const st={cfg:Object.assign({},DEFAULTS,cfg),D:D||null,round:0,phase:'plot',seed:seed|0,
-    players:players.map((p,i)=>({i,name:p.name,type:p.type||'cpu',persona:p.persona||null,pos:0,hand:[],slips:0,best:0})),
+    players:players.map((p,i)=>({i,name:p.name,type:p.type||'cpu',persona:p.persona||null,pos:0,hand:[],slips:0,best:0,climbed:0,skills:0,capped:0,falls:0})),
     fx:{blizzard:0,clear:0,fog:0,forecast:0},fc:null,discard:[],edeck:[],ediscard:[],ranking:null};
   st.deck=shuffle(st,allCards(st.cfg.mode,D));
   st.edeck=shuffle(st,allEvents(D));
@@ -62,7 +66,7 @@ function startRound(st){
   st.fc=active(st,'forecast')?[1+ri(st,6),1+ri(st,6)]:null; // 落石予報: 先に2個振って見せる
   return re;
 }
-const active=(st,k)=>st.fx[k]>=st.round&&st.fx[k]>0;
+const active=(st,k)=>st.fx[k]>=st.round&&st.fx[k]>0&&(k!=='fog'||st.round>=(st.fx.fogFrom||0)); // 霧は次のターンから
 const baseM=st=>Math.max(1,st.cfg.m-(active(st,'blizzard')?1:0));
 const ropeOf=(st,i,mods)=>Math.max(1,baseM(st)-((mods&&mods[i])||0));
 function belowOf(pos,i,at){let b=-1;for(let j=0;j<pos.length;j++)if(j!==i&&pos[j]<=at&&pos[j]>b)b=pos[j];return b;}
@@ -109,10 +113,10 @@ function resolvePlays(pos,plays,ctx,ev){
       safe[p]=true;const hit=[];for(let j=0;j<pos.length;j++)if(pos[j]<pos[p]){mods[j]++;hit.push(j);}
       if(ev)ev.push({t:'haken',p,hit});
     }else if(n===3){
-      const d=roll(),s=Math.ceil(d/2),r=climb(pos,p,s,L,max);
+      const d=roll(),s=d,r=climb(pos,p,s,L,max);
       if(ev)ev.push({t:'sling',p,roll:d,steps:s},{t:'move',p,from:pos[p],to:r.to,want:s,capped:r.capped,by:r.by,lim:L});pos[p]=r.to;
     }else if(n===4){
-      const mv=[];for(let j=0;j<pos.length;j++)if(pos[j]>pos[p])mv.push({p:j,from:pos[j],to:pos[j]-1});
+      const top=Math.max(...pos),mv=[];if(top>pos[p])for(let j=0;j<pos.length;j++)if(pos[j]===top)mv.push({p:j,from:top,to:Math.max(0,top-2)});
       for(const x of mv)pos[x.p]=x.to;
       if(ev)ev.push(mv.length?{t:'pull',p,moves:mv}:{t:'fizzle',p,why:'none'});
     }else{
@@ -152,9 +156,13 @@ function resolveRound(st){
     if(id==='belay'){const t=Math.min(...pos),low=pos.map((v,i)=>v===t?i:-1).filter(i=>i>=0);
       const old=pos.slice();for(const i of low){const r=climb(old,i,2,baseM(st),max);moves.push({p:i,from:t,to:r.to});}}
     for(const m of moves)pos[m.p]=m.to;
-    if(id==='blizzard'||id==='clear'||id==='fog'||id==='forecast')st.fx[id]=st.round+1;
+    if(id==='blizzard'||id==='clear'||id==='forecast')st.fx[id]=st.round+1;
+    if(id==='fog'){if(!active(st,'fog'))st.fx.fogFrom=st.round+1;st.fx.fog=st.round+FOGN;st.fogSeen=pos.slice();}
     ev.push({t:'event',id,moves});
   }
+  if(active(st,'fog')&&st.fx.fog===st.round)ev.push({t:'fogclear'});
+  for(const e of ev){const q=P[e.p];if(e.t==='move'&&q){if(e.to>e.from)q.climbed+=e.to-e.from;if(e.capped)q.capped++;}if(e.t==='turn'&&isSkill(e.card))q.skills++;}
+  for(const e of ev)if((e.t==='slip'||e.t==='event'||e.t==='pull')&&e.moves)for(const m of e.moves)if(m.to<m.from)P[m.p].falls+=m.from-m.to;
   P.forEach((p,i)=>{p.pos=pos[i];p.best=Math.max(p.best,pos[i]);});
   for(const x of plays)st.discard.push(x.card,...x.ex);
   st.last={plays,order,die};st.plays=null;st.need=null;
@@ -179,32 +187,40 @@ function finishRound(st,keeps){
 /* ---------- CPU ---------- */
 function unseen(st,i){const s=new Set([...st.players[i].hand,...st.discard]);return allCards(st.cfg.mode,st.D).filter(c=>!s.has(c));}
 /* CPUは自分の手札と公開情報だけを使う。相手の手はランダムに仮定して試す */
-function scoreCards(st,i,samples,rand){
-  const pool=unseen(st,i),P=st.players,n=P.length,pos0=P.map(p=>p.pos),max=st.cfg.goal+OVER,lim=baseM(st),goal=st.cfg.goal;
+function viewOf(st,i){const pos=st.players.map(p=>p.pos);if(!active(st,'fog')||!st.fogSeen)return pos;return pos.map((v,j)=>j===i||Math.abs(v-pos[i])<=SIGHT?v:st.fogSeen[j]);}
+function scoreCards(st,i,samples,rand,smart){const clear=active(st,'clear');
+  const pool=unseen(st,i),P=st.players,n=P.length,pos0=viewOf(st,i),max=st.cfg.goal+OVER,lim=baseM(st),goal=st.cfg.goal;
   const opts=[];
   for(const c of new Map(P[i].hand.map(c=>[c.slice(0,2),c])).values()){
     if(c[0]==='s'&&num(c)===1){opts.push({card:c,dir:1});opts.push({card:c,dir:-1});}else opts.push({card:c,dir:1});
   }
-  for(const o of opts){o.gain=0;o.hurt=0;o.win=0;o.lose=0;o.end=0;o.loss=0;}
+  for(const o of opts){o.s=0;o.gain=0;o.hurt=0;o.win=0;o.lose=0;o.end=0;o.loss=0;}
   const roll=()=>1+Math.floor(rand()*6);
   for(let k=0;k<samples;k++){
     const others=[];for(let j=0;j<n;j++)if(j!==i)others.push({p:j,card:pool[Math.floor(rand()*pool.length)],dir:1});
     for(const o of opts){
       const pos=pos0.slice();
-      resolvePlays(pos,others.concat({p:i,card:o.card,dir:o.dir}),{roll,lim,max},null);
+      const all=others.concat({p:i,card:o.card,dir:o.dir}),res=resolvePlays(pos,all,{roll,lim,max},null);
       o.gain+=pos[i]-pos0[i];
       let t=0;for(let j=0;j<n;j++)if(j!==i&&pos[j]>t)t=pos[j];
       o.end+=pos[i]-t;if(pos[i]>=goal&&pos[i]>=t)o.win++;else if(t>=goal)o.lose++;
       o.loss+=pos[i]-slipTo(pos,i,lim);
+      if(smart){ // ダイスまで振って、ターンの終わりの順位の差で評価する
+        const d=st.fc?st.fc[Math.floor(rand()*2)]:roll(),q=pos.slice();
+        if(!clear&&slipFaces(st.cfg.mode).includes(d)){const f=all.filter(x=>num(x.card)===d&&!res.safe[x.p]).sort((x,y)=>q[x.p]-q[y.p]);for(const x of f)q[x.p]=slipTo(q,x.p,lim);}
+        let t2=0;for(let j=0;j<n;j++)if(j!==i&&q[j]>t2)t2=q[j];
+        o.s+=(q[i]-t2)*0.5+(q[i]-pos0[i])+(q[i]>=goal&&q[i]>=t2?12:0)-(t2>=goal&&t2>q[i]?12:0);
+      }
     }
   }
-  for(const o of opts)for(const f of['gain','win','lose','end','loss'])o[f]/=samples;
+  for(const o of opts)for(const f of['s','gain','win','lose','end','loss'])o[f]/=samples;
   return opts;
 }
 function cpuPick(st,i,rand,samples){
   rand=rand||Math.random;
-  const p=st.players[i],per=p.persona||'careful',opts=scoreCards(st,i,samples||16,rand);
-  const pos=st.players.map(q=>q.pos),me=pos[i],others=pos.filter((_,j)=>j!==i),top=Math.max(...others),low=Math.min(...others);
+  const lv=CPU[st.players[i].lv||st.cfg.cpu]||CPU.normal,p=st.players[i],per=p.persona||'careful',opts=scoreCards(st,i,samples||lv.samples,rand,lv.smart);
+  if(lv.rand&&rand()<lv.rand){const o=opts[Math.floor(rand()*opts.length)];return{card:o.card,dir:o.dir};}
+  const pos=viewOf(st,i),me=pos[i],others=pos.filter((_,j)=>j!==i),top=Math.max(...others),low=Math.min(...others);
   const goal=st.cfg.goal,clear=active(st,'clear');
   let best=null,bs=-1e9;
   for(const o of opts){
@@ -212,8 +228,13 @@ function cpuPick(st,i,rand,samples){
     let v=o.gain+o.win*7-o.lose*(per==='trick'?9:per==='careful'?5:3);
     if(st.fc){const pr=slipFaces(st.cfg.mode).includes(n)?st.fc.filter(f=>f===n).length/2:0;v+=sk==='haken'?0:-pr*o.loss*(per==='gambler'?.5:1);if(sk==='haken')v+=pr*2;}
     else if(sk==='haken'&&!clear)v+=o.loss/6;
-    if(per==='careful'){
-      if(n<=2&&!sk)v+=1.1;if(sk==='haken')v+=me>=low+2?1.5:0.7;
+    // ザイル引き寄せ: 一番上の人が山頂に近いほど価値が高い(全性格)
+    if(sk==='pull')v+=top>me?0.8+(top>=goal-6?3:0)*(per==='trick'?1.3:1):-2;
+    if(lv.smart){ // つよい: 性格のクセを使わず、ダイスまで読んだ結果で決める
+      v=o.s+(sk==='haken'&&!clear?0.3:0);
+      if(sk==='spurt')v+=me<top?(top-me>=4?1.2:-0.6):-2;
+    }else if(per==='careful'){
+      if(n<=2&&!sk)v+=1.1;if(sk==='haken')v+=(me>=low+2?1.5:0.7)*0.5;
       if(!sk)v-=Math.max(0,n-o.gain)*0.35; // ロープで無駄になる大きい数字を避ける
       if(sk==='swap'&&o.gain<1)v-=1.5;
     }else if(per==='gambler'){
@@ -224,10 +245,9 @@ function cpuPick(st,i,rand,samples){
       if(sk==='swap')v+=behind&&o.dir>0?(top-me>=2?1.4:0.3):-2;
       if(sk==='sling')v+=0.5;
       if(sk==='spurt')v+=behind?(top-me>=4?1.2:-0.6):-2; // 差が小さいうちは温存
-      if(sk==='pull')v+=(top>=goal-7?3.4:1.2)*(pos.filter(q=>q>me).length/Math.max(1,pos.length-1));
       if(sk==='haken')v+=me>top?0.8:0;
     }
-    v+=(rand()-0.5)*0.5;
+    v+=(rand()-0.5)*lv.noise;
     if(v>bs){bs=v;best=o;}
   }
   return{card:best.card,dir:best.dir};
@@ -235,16 +255,16 @@ function cpuPick(st,i,rand,samples){
 function keepVal(st,i){
   const p=st.players[i],per=p.persona||'careful',top=Math.max(...st.players.map(q=>q.pos)),me=p.pos;
   return c=>{const n=num(c),sk=isSkill(c)?SKILLS[n].id:'';
-    if(per==='careful')return sk==='haken'?6:sk==='sling'?2.2:sk?1.5:n<=2?4.5-n*0.2:n===3?4:2.5;
+    if(per==='careful')return sk==='haken'?3:sk==='sling'?2.2:sk?1.5:n<=2?4.5-n*0.2:n===3?4:3.8;
     if(per==='gambler')return sk==='spurt'?(me<top?6.5:2):sk==='sling'?2:sk?0.5:n+1;
     return sk==='spurt'?(me<top?7:3):sk==='swap'?(me<top?5:2):sk==='pull'?(top>=st.cfg.goal-8?6:3.5):sk==='haken'?3:sk?2.5:n*0.7+1;};
 }
-function cpuKeep(st,i,rand){rand=rand||Math.random;const val=keepVal(st,i);return st.players[i].hand.slice().sort((a,b)=>val(b)-val(a)+(rand()-0.5)*0.2).slice(0,st.cfg.l);}
+function cpuKeep(st,i,rand){rand=rand||Math.random;const lv=CPU[st.players[i].lv||st.cfg.cpu]||CPU.normal;const val=keepVal(lv.smart?Object.assign({},st,{players:st.players.map((q,j)=>j===i?Object.assign({},q,{persona:'trick'}):q)}):st,i);/* つよいは逆転派の残し方 */return st.players[i].hand.slice().sort((a,b)=>val(b)-val(a)+(rand()-0.5)*0.2).slice(0,st.cfg.l);}
 /* 追加カード。ロープで止まりそうな大きい登攀なら後に、それ以外はいらない札を出す */
 function cpuExtra(st,i,rand){rand=rand||Math.random;const val=keepVal(st,i),x=st.plays.find(q=>q.p===i),n=num(x.card),late=!isSkill(x.card)&&n>baseM(st)?1.3:0;
   return st.players[i].hand.slice().sort((a,b)=>(num(b)*late-val(b)*.7)-(num(a)*late-val(a)*.7)+(rand()-0.5))[0];}
 function rollPersona(r){return r<0.40?'careful':r<0.75?'gambler':'trick';}
 
-const E={OVER,SKILLS,EVENTS,PERSONAS,DECK,DEFAULTS,LIMITS,num,isSkill,cardName,allCards,allEvents,slipFaces,eventFaces,newGame,playRound,finishRound,startRound,active,baseM,ropeOf,reach,climb,belowOf,neighbor,slipTo,resolvePlays,scoreCards,cpuPick,cpuKeep,cpuExtra,openCards,addExtras,resolveRound,needExtra,before,rollPersona,shuffle,rnd};
+const E={GOAL,FOGN,SIGHT,CPU,viewOf,OVER,SKILLS,EVENTS,PERSONAS,DECK,DEFAULTS,LIMITS,num,isSkill,cardName,allCards,allEvents,slipFaces,eventFaces,newGame,playRound,finishRound,startRound,active,baseM,ropeOf,reach,climb,belowOf,neighbor,slipTo,resolvePlays,scoreCards,cpuPick,cpuKeep,cpuExtra,openCards,addExtras,resolveRound,needExtra,before,rollPersona,shuffle,rnd};
 if(typeof module!=='undefined'&&module.exports)module.exports=E;else root.E=E;
 })(typeof window!=='undefined'?window:globalThis);

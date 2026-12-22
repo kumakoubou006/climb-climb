@@ -42,7 +42,7 @@ async function swap(a,b,ca,cb,ms){const A=S.tok[a],B=S.tok[b],x=[A.x,A.y,B.x,B.y
 function dust(x,y,n,c){if(S.light)n=Math.ceil(n/3);for(let i=0;i<n;i++)parts.push({x:x+(Math.random()-.5)*20,y:y,vx:(Math.random()-.5)*50,vy:-Math.random()*40,g:90,l:.5+Math.random()*.3,a:0,s:2+Math.random()*3,c:c||'#fff'});}
 function sparks(x,y){for(let i=0;i<(S.light?6:22);i++){const a=Math.random()*6.3,v=60+Math.random()*150;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-40,g:200,l:.35+Math.random()*.35,a:0,s:1.5+Math.random()*2.5,c:S.mode==='B'?'#fff':['#ffd95e','#ff7a45','#fff'][i%3]});}}
 function twang(i){const T=S.tok[i];sparks(T.x-4,T.y-14);ropes.forEach(r=>{if(r.a===i||r.b===i)r.pluck=1;});shake=Math.max(shake,5);}
-function float(i,txt,c){const T=typeof i==='number'?S.tok[i]:i;texts.push({x:T.x,y:T.y-54,txt,c:c||'#fff',a:0});}
+function float(i,txt,c){if(typeof i==='number'&&hiddenTok(i))return;const T=typeof i==='number'?S.tok[i]:i;texts.push({x:T.x,y:T.y-54,txt,c:c||'#fff',a:0});}
 function confetti(){for(let i=0;i<(S.light?24:110);i++)parts.push({x:cellX(S.goal)+(Math.random()-.5)*80,y:cellY(S.goal)-40,vx:(Math.random()-.5)*280,vy:-120-Math.random()*240,g:170,l:2+Math.random()*1.6,a:0,s:3+Math.random()*4,c:['#ffd95e','#ff7a45','#7fd4ee','#fff','#2fa36b'][i%5],sq:1});}
 
 /* ---- カメラ ---- */
@@ -71,7 +71,8 @@ function bind(){const pt=new Map();let mv=0,t0=0,lt=0,pd=0,pz=1;
       let hit=-1;S.tok.forEach((T,i)=>{if(!hiddenTok(i)&&Math.abs(T.x-w.x)<20&&w.y<T.y+6&&w.y>T.y-58)hit=i;});if(onTap&&hit>=0)onTap(hit);}};
   cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
   cv.addEventListener('wheel',e=>{if(S.title)return;e.preventDefault();manual=true;if(e.ctrlKey||e.metaKey)tgt.z=Math.max(minZ(),Math.min(2.6,tgt.z*Math.exp(-e.deltaY*.01)));else tgt.y+=e.deltaY/cam.z;clampCam(tgt);},{passive:false});}
-const hiddenTok=i=>S.fog&&i!==S.me;
+/* 霧の中では、自分から SIGHT マスより離れた人が見えない */
+const hiddenTok=i=>S.fog&&S.me>=0&&i!==S.me&&S.tok[i]&&S.tok[S.me]&&Math.abs(S.tok[i].cell-S.tok[S.me].cell)>E.SIGHT;
 
 /* ---- 描画 ---- */
 const SKY={A:[[0,'#ffd0a1','#ff8f6b'],[.22,'#bfe3f2','#ffcfa8'],[.5,'#4aa3df','#bfe6f5'],[.8,'#1d4f9e','#6fb4e6'],[1,'#0b1740','#2f63b4']],B:[[0,'#8d97ab','#b9bfca'],[.5,'#6c7d98','#a4b3c6'],[1,'#27344f','#6c809f']]};
@@ -112,8 +113,8 @@ function marks(){const pv=S.preview;if(!pv)return;const pl=.55+.45*Math.sin(S.t*
   if(pv.to!=null){const x=cellX(pv.to),y=cellY(pv.to);g.strokeStyle='rgba(255,217,94,'+pl+')';g.lineWidth=5;g.beginPath();g.ellipse(x,y+6,46,22,0,0,7);g.stroke();
     if(pv.label){g.fillStyle='#ffd95e';g.strokeStyle='#1c2440';g.lineWidth=2.5;g.beginPath();g.roundRect(x-24,y-44-pl*3,48,26,13);g.fill();g.stroke();g.fillStyle='#1c2440';g.font='16px '+ART.FD;g.textAlign='center';g.textBaseline='middle';g.fillText(pv.label,x,y-30-pl*3);}}}
 function drawRopes(dt){
-  const vis=S.tok.map((_,i)=>i).filter(i=>!hiddenTok(i)).sort((a,b)=>S.tok[a].cell-S.tok[b].cell||S.tok[a].x-S.tok[b].x);const N=11;
-  const want=[];for(let k=1;k<vis.length;k++)want.push([vis[k-1],vis[k]]);
+  const ord=S.tok.map((_,i)=>i).sort((a,b)=>S.tok[a].cell-S.tok[b].cell||S.tok[a].x-S.tok[b].x);const N=11;
+  const want=[];for(let k=1;k<ord.length;k++)if(!hiddenTok(ord[k-1])&&!hiddenTok(ord[k]))want.push([ord[k-1],ord[k]]);
   ropes=want.map(([a,b])=>{let r=ropes.find(q=>q.a===a&&q.b===b);if(!r){r={a,b,pluck:0,p:null};}return r;});
   for(const r of ropes){const A=S.tok[r.a],B=S.tok[r.b],ax=A.x-5,ay=A.y-16,bx=B.x-5,by=B.y-16,d=Math.hypot(bx-ax,by-ay),gap=Math.abs(B.cell-A.cell),m=limOf(r.b),taut=gap>=m;
     const L=(taut?d*1.004:d*(1+.5*(1-gap/m)))+ (gap?0:26),seg=L/(N-1);
@@ -140,6 +141,6 @@ let cl=null;
 function cloudImg(){if(cl)return cl;cl=ART.mk(320,140);const q=cl.getContext('2d'),R=ART.rng(4);for(let i=0;i<16;i++){const x=50+R()*220,y=70+R()*22-Math.sin((x-50)/220*3.1)*22,r=22+R()*26,h=q.createRadialGradient(x,y,2,x,y,r);h.addColorStop(0,'rgba(255,255,255,.55)');h.addColorStop(1,'rgba(255,255,255,0)');q.fillStyle=h;q.fillRect(x-r,y-r,r*2,r*2);}return cl;}
 function cloudLayer(dt,a,al,sp){const im=cloudImg();g.globalAlpha=al*(S.mode==='B'?.8:1);clouds.forEach((c,i)=>{if((i%3===0)!==(sp>1))return;c.x+=c.v*dt*.02*sp*(S.mode==='B'?5:1);if(c.x>1.3)c.x=-.4;const w=320*c.s*(sp>1?1.7:1),y=((c.y+a*.7*sp)%1.2-.1)*vh;g.drawImage(im,c.x*vw-w/2,y,w,w*.44);});g.globalAlpha=1;}
 function snow(dt,k){g.fillStyle='rgba(255,255,255,.85)';const n=Math.round(flakes.length*Math.min(1,k)*(S.light?.3:1)),B=S.mode==='B',st=S.blizzard?1.8:1;for(let i=0;i<n;i++){const f=flakes[i];f.y+=f.v*dt*(B?.42:.16)*st;f.x+=dt*(B?.5*f.v*st:.03);if(f.y>1)f.y-=1;if(f.x>1)f.x-=1;const x=f.x*vw,y=f.y*vh;if(B){g.globalAlpha=.75;g.beginPath();g.ellipse(x,y,f.s*2.6,f.s*.8,.6,0,7);g.fill();}else{g.beginPath();g.arc(x,y,f.s,0,7);g.fill();}}g.globalAlpha=1;}
-function fog(){const im=cloudImg();g.fillStyle='rgba(222,228,238,.42)';g.fillRect(rect.x,rect.y,rect.w,rect.h);g.globalAlpha=.9;for(let i=0;i<8;i++){const w=rect.w*1.1,x=rect.x+((i*.37+S.t*.015*(i%2?1:-1))%1.4+1.4)%1.4*rect.w-w*.6,y=rect.y+rect.h*(i/8)-30;g.drawImage(im,x,y,w,w*.44);}g.globalAlpha=1;}
-return{S,limOf,init,resize,setRect,setup,setPos,hop,fall,swap,dust,sparks,twang,float,confetti,focusCell,focusP,focusMany,focusSpan,all,isAll,tokScreen,toScreen,sleep,refocus,set onTap(f){onTap=f;},get manual(){return manual;},set manual(v){manual=v;}};
+function fog(){const im=cloudImg(),me=S.tok[S.me];let fill='rgba(222,228,238,.86)';if(me){const q=toScreen(me.x,me.y-20),r=(E.SIGHT+.6)*STEP*cam.z,gr=g.createRadialGradient(q.x,q.y,r*.55,q.x,q.y,r*1.15);gr.addColorStop(0,'rgba(222,228,238,0)');gr.addColorStop(1,'rgba(222,228,238,.86)');fill=gr;}g.fillStyle=fill;g.fillRect(rect.x,rect.y,rect.w,rect.h);if(me){g.save();g.beginPath();g.rect(rect.x,rect.y,rect.w,rect.h);const q=toScreen(me.x,me.y-20);g.arc(q.x,q.y,(E.SIGHT+.6)*STEP*cam.z*.8,0,7,true);g.clip('evenodd');}g.globalAlpha=.55;for(let i=0;i<8;i++){const w=rect.w*1.1,x=rect.x+((i*.37+S.t*.015*(i%2?1:-1))%1.4+1.4)%1.4*rect.w-w*.6,y=rect.y+rect.h*(i/8)-30;g.drawImage(im,x,y,w,w*.44);}g.globalAlpha=1;if(me)g.restore();}
+return{S,limOf,hidden:hiddenTok,init,resize,setRect,setup,setPos,hop,fall,swap,dust,sparks,twang,float,confetti,focusCell,focusP,focusMany,focusSpan,all,isAll,tokScreen,toScreen,sleep,refocus,set onTap(f){onTap=f;},get manual(){return manual;},set manual(v){manual=v;}};
 })();
